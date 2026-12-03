@@ -1,4 +1,4 @@
-NitroSwan Todo — v0.7.7-custom.r11 (2026-11-24)
+NitroSwan Todo — v0.7.7-custom.r12 (2026-12-04)
 
 Current result: user hardware verification confirms the reported character
 motion/trail, Rockman & Forte and background palette defects resolved.

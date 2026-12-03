@@ -1,6 +1,10 @@
 NitroSwan revision history
 -=-=-=-=-=-=-=-=-=-=-=-=-=-
 
+V0.7.7-custom.r12 - 2026-12-04 (GimoXagros custom build)
+	RTC status writes preserve the read-only power-loss flag and mask reserved
+	bits. Added 512 linked ARM cases for every input and both flag states.
+
 V0.7.7-custom.r11 - 2026-11-24 (GimoXagros custom build)
 	Implemented the minute steady RTC interrupt level for seconds 00 through 29.
 	Added linked ARM regressions for changes at mode selection and clock ticks.

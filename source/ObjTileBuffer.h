@@ -11,9 +11,17 @@ void objTileBufferReset(void);
 void objTileBufferQuiesce(void);
 void objTileBufferBeginFrame(unsigned int videoMode);
 void objTileBufferCompleteStateRestore(unsigned int videoMode);
+// Guest frame end (also used when rebuilding restored state). completedOam is
+// the converted DS OAM for the visible guest frame. Completion copies OAM
+// into the pending slot; tile offsets refer to separately reused banks.
 void videoTileBufferFrameComplete(const void *completedOam);
+// Call after both tile and raster completion. Commits their ready indices
+// together so host VBlank cannot select only half of a completed frame.
 void videoTileBufferFrameCommit(void);
 bool videoTileBufferIsQuiesced(void);
+// Host VBlank selects the latest ready slot or repeats its active slot.
+// Use the returned OAM source for the host transfer, then apply the completed
+// OBJ palette after the legacy palette DMA.
 const void *videoTileBufferVBlank(void);
 void videoTileBufferPublishPalette(void);
 

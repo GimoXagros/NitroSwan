@@ -42,11 +42,12 @@ CPU/native timing 모델, 게임별 whitelist, 저장 형식은 변경하지 않
 - **최신 정식 배포:** [v0.7.7-custom.r11](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r11)
 - **현재 작업 목록:** [TODO](NitroSwan_todo.txt)
 - **개발·검증 절차:** [개발 가이드](Docs/DevelopmentGuide.md)
-- **브랜치·태그·릴리즈 정책 및 복구 SHA:** [저장소 정리 기록](Docs/RepositoryMaintenance-r10.md)
+- **처음 기여한다면:** [문서 읽는 순서](Docs/README.md) · [렌더러 구조](Docs/Architecture.md)
+- **r10 당시 브랜치 정리와 복구 SHA:** [저장소 정리 기록](Docs/RepositoryMaintenance-r10.md)
 - **원저자·포크 관리자·기여자:** [Contributors](CONTRIBUTORS.md)
 
 r9는 r10으로 대체된 이전 프리릴리즈입니다. r7/r8/r9 당시의 미해결 항목이나
-검증 대기 표시는 현재 r10의 판정이 아닙니다. 과거 변경은 [History](History.txt),
+검증 대기 표시는 각 버전에서 확인한 결과입니다. 과거 변경은 [History](History.txt),
 당시 검증 근거는 [r7](Docs/ReleaseValidation-r7.md),
 [r8](Docs/ReleaseValidation-r8.md), [r9](Docs/ReleaseValidation-r9.md)에 보존합니다.
 r11에는 11월 RTC 프로토콜·BCD 시각 변환 수정이 포함됩니다. [RTC 검증 기록](Docs/RTC-Resolution-20261109.md)에서 레지스터별 동작과 검증 범위를 확인할 수 있습니다.

@@ -2,7 +2,7 @@
 
 This guide describes development procedure, not a hardware certification.
 Start with the current [TODO](../NitroSwan_todo.txt) and
-[repository maintenance policy](RepositoryMaintenance-r10.md). The dated
+[renderer architecture](Architecture.md). The dated
 [audit snapshot](BaselineAudit-r7.md) preserves earlier findings; consult current
 release evidence before treating any historical item as still open. The current
 release is `v0.7.7-custom.r11`; its evidence and remaining runtime gates are
@@ -142,7 +142,8 @@ observed result and untested limits. Historical release records stay historical.
 5. Write a reproduction and evidence plan; choose a bounded branch from main.
 6. Review the safety blockers before adding timing or rendering features.
 
-For the residual OBJ P0, inspect Main.c, Gfx.s, Memory.s, PaletteRaster.c/.h,
+If a new motion regression reproduces in the previously verified One Piece or
+Digimon scenes, inspect Main.c, Gfx.s, Memory.s, PaletteRaster.c/.h,
 ObjTileBuffer.c/.h, cpu.s, WonderSwan.c, Sphinx/WSVideo.s and the graphics/audit
 tests. Capture the same One Piece original/patched and Battle Spirit 1.0/1.5/
 Frontier scenes, alongside working BG and WS/2bpp controls. Record paired

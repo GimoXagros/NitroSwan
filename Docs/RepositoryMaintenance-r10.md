@@ -1,5 +1,7 @@
 # r10 repository maintenance — 2026-10-02
 
+This page records decisions made on 2026-10-02. For current development and release guidance see the [documentation index](README.md).
+
 ## Purpose and scope
 Consolidate repository navigation, merged branches and contributor attribution
 around stable v0.7.7-custom.r10. Documentation/metadata only: no emulator source,

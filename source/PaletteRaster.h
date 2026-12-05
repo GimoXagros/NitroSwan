@@ -20,12 +20,17 @@ extern "C" {
 void paletteRasterConfigure(const WsHeader *header);
 void paletteRasterPrepareStateRestore(void);
 void paletteRasterCompleteStateRestore(const WsHeader *header);
+// Called after a guest palette RAM write. address is a guest byte address;
+// the value is read back from palette RAM, including for a single-byte write.
 void paletteRasterCapturePaletteWrite(unsigned int address);
 void wsvVideoRegisterWriteCallback(unsigned int port);
 void paletteRasterFrameComplete(void);
+// Invoked inside videoTileBufferFrameCommit's critical section. Capture and
+// host replay use separate slots so the guest can start the next frame.
 void paletteRasterCommitFrame(void);
 void paletteRasterBeginFrame(void);
 void paletteRasterVBlank(void);
+// Host VCOUNT IRQ replays bounded BG changes for the active completed frame.
 void paletteRasterVCountIrq(void);
 
 extern bool wsvVideoWriteCallbackEnabled;

@@ -1,10 +1,12 @@
 NitroSwan Todo — v0.7.7-custom.r12 (2026-12-04)
 
-Current result: user hardware verification confirms the reported character
+r10 candidate result: user hardware verification confirms the reported character
 motion/trail, Rockman & Forte and background palette defects resolved.
 Digimon -> One Piece -> Dicing Knight switching was also reported working.
 See Docs/ReleaseValidation-r10.md for candidate/final-build evidence boundaries.
-PR #11/#12 are integrated into main for r10; historical releases are preserved.
+r11 RTC minute-steady output was tested with linked ARM code on both build
+profiles. Physical cartridge IRQ delivery remains a separate validation task.
+See Docs/README.md for the current guides and dated release records.
 
 Next priorities (estimates, not delivery promises):
   P1 / High: isolate the independent BG active-bank lifetime counterexample

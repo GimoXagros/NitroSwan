@@ -731,6 +731,7 @@ gfxEndFrame:				;@ Called just after screen end (line 144)	(r0-r3 safe to use)
 	bl paletteTxAll
 	ldr r0,tmpOamBuffer			;@ Pair this completed OAM with its tile bank.
 	stmfd sp!,{spxptr,lr}			;@ C may clobber r12/spxptr.
+	;@ Stage both guest products before the commit exposes them to host VBlank.
 	bl videoTileBufferFrameComplete
 	bl paletteRasterFrameComplete
 	bl videoTileBufferFrameCommit

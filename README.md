@@ -36,9 +36,9 @@ RTC 분 주기 출력 모드(상태 비트 `0x0A`)에서 카트리지 인터럽�
 - DS·DSi 각각 60개 linked-ARM 회귀 검사, 80개 Python 검사 및 host C 검사를
   통과했습니다. About·CI·배포 파일명을 r10으로 맞췄습니다.
 
-릴리즈는 [PR #11](https://github.com/GimoXagros/NitroSwan/pull/11)과
+r10은 [PR #11](https://github.com/GimoXagros/NitroSwan/pull/11)과
 [PR #12](https://github.com/GimoXagros/NitroSwan/pull/12)를 반영한 `main`에서
-배포합니다. 기존 r8/r9 태그와 배포 파일은 비교·복구용으로 유지합니다.
+배포했습니다. 기존 r8/r9 태그와 배포 파일은 비교·복구용으로 유지합니다.
 CPU/native timing 모델, 게임별 whitelist, 저장 형식은 변경하지 않았습니다.
 
 ## 다운로드 및 프로젝트 안내
@@ -50,7 +50,7 @@ CPU/native timing 모델, 게임별 whitelist, 저장 형식은 변경하지 않
 - **원저자·포크 관리자·기여자:** [Contributors](CONTRIBUTORS.md)
 
 r9는 r10으로 대체된 이전 프리릴리즈입니다. r7/r8/r9 당시의 미해결 항목이나
-검증 대기 표시는 현재 r10의 판정이 아닙니다. 과거 변경은 [History](History.txt),
+검증 대기 표시는 해당 버전을 기준으로 합니다. 과거 변경은 [History](History.txt),
 당시 검증 근거는 [r7](Docs/ReleaseValidation-r7.md),
 [r8](Docs/ReleaseValidation-r8.md), [r9](Docs/ReleaseValidation-r9.md)에 보존합니다.
 r11에는 11월 RTC 프로토콜·BCD 시각 변환 수정이 포함됩니다. [RTC 검증 기록](Docs/RTC-Resolution-20261109.md)에서 레지스터별 동작과 검증 범위를 확인할 수 있습니다.
@@ -214,6 +214,7 @@ Codes without an enabled flag are loaded disabled.
 BlocksDS and the pinned recursive submodules are required. Follow the
 [development guide](Docs/DevelopmentGuide.md) to clone this fork and initialize
 its dependencies; use tag `v0.7.7-custom.r12` to reproduce the published release.
+For the tested BlocksDS image, see the [CI configuration](.github/workflows/build.yaml) on the default branch.
 Run the regression suite first, then build:
 
 ```sh
@@ -228,7 +229,7 @@ make NAME=NitroSwan-DSi-0.7.7-custom.r12 DSPICO_3DS_BUILD=1 \
   SPECS="$BLOCKSDS/sys/crts/dsi_arm9.specs"
 ```
 
-Historical r2-r6 validation (not a new r10 whole-game certification):
+Historical r2-r6 validation covers the following test cases.
 The r2 DSi base was verified with Pico Launcher/DSpico on Nintendo 3DS for
 direct ROM launch, gameplay, menu operation, automatic folder/config creation,
 NVRAM save creation, exit-time saving and save reload. The r3 bank cache is

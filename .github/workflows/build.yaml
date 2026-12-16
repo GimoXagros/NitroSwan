@@ -11,7 +11,7 @@ jobs:
   build-nds:
     name: Build and validate
     runs-on: ubuntu-latest
-    container: skylyrac/blocksds:slim-latest
+    container: skylyrac/blocksds@sha256:c5f19b95d9c2f312e6a68ea244d2ed5120203b4b82af9785937a349096f8e5e4
     steps:
       - name: Clone project
         uses: actions/checkout@v7

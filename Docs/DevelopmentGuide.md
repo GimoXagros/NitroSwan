@@ -51,7 +51,8 @@ as a side effect. Do not rewrite active PR history to synchronize it with main.
 Use Git, Python 3.10+, GNU make, BlocksDS core libraries/tools, Wonderful
 `arm-none-eabi-gcc` and both ARM9 specs. The local audit used GCC 16.2.0 and
 BlocksDS/ndstool `v1.22.3-dirty`; this records the installed tools, not a claim
-of an immutable or pristine toolchain. CI's `slim-latest` is likewise not pinned.
+of an immutable or pristine toolchain. CI pins the BlocksDS image used for the [r12 build](https://github.com/GimoXagros/NitroSwan/actions/runs/47160034433) by digest in [build.yaml](../.github/workflows/build.yaml).
+When updating it, check that both ARM9 profiles link within the DTCM budget and pass the linked regressions.
 Use MSYS2 bash on Windows or a compatible POSIX shell; run each check separately
 or stop the shell on failure. No ROM or private BIOS is required for baseline tests.
 

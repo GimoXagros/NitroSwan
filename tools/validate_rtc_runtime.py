@@ -143,6 +143,19 @@ def hour_modes(path):
             'vectors': 78, 'pass': True}
 
 
+def writable_status(path):
+    arm = ArmImage(path)
+    rtc = Rtc(arm)
+    for power_loss in (0, 0x80):
+        # Seed the power-loss flag as it could occur in a saved chip state.
+        arm.write(rtc.chip + arm.address('rtcConfiguration'), power_loss, 1)
+        for value in range(256):
+            rtc.write(0x12, (value,))
+            expect(rtc.read(0x13, 1), [power_loss | (value & 0x6A)],
+                   f'status write {value:02x}, power loss {power_loss:02x}')
+    return {'case': 'status-register-writable-bits', 'vectors': 512, 'pass': True}
+
+
 def minute_steady(path):
     arm = ArmImage(path)
     rtc = Rtc(arm)
@@ -227,7 +240,8 @@ def main():
     parser.add_argument('elf', type=Path)
     args = parser.parse_args()
     results = []
-    for test in (seconds, calendar_boundaries, isolated_writes, hour_modes, minute_steady, save_state):
+    for test in (seconds, calendar_boundaries, isolated_writes, hour_modes,
+                 writable_status, minute_steady, save_state):
         try:
             results.append(test(args.elf))
         except AssertionError as error:

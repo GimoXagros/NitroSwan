@@ -1,11 +1,11 @@
-# NitroSwan development guide (r11)
+# NitroSwan development guide (r12)
 
 This guide describes development procedure, not a hardware certification.
 Start with the current [TODO](../NitroSwan_todo.txt) and
 [renderer architecture](Architecture.md). The dated
 [audit snapshot](BaselineAudit-r7.md) preserves earlier findings; consult current
 release evidence before treating any historical item as still open. The current
-release is `v0.7.7-custom.r11`; its evidence and remaining runtime gates are
+release is `v0.7.7-custom.r12`; its evidence and remaining runtime gates are
 recorded in [RTC verification](RTC-Resolution-20261109.md) and the release notes. The older
 r7/r8 audit records below are historical, not current compatibility verdicts.
 
@@ -51,7 +51,8 @@ as a side effect. Do not rewrite active PR history to synchronize it with main.
 Use Git, Python 3.10+, GNU make, BlocksDS core libraries/tools, Wonderful
 `arm-none-eabi-gcc` and both ARM9 specs. The local audit used GCC 16.2.0 and
 BlocksDS/ndstool `v1.22.3-dirty`; this records the installed tools, not a claim
-of an immutable or pristine toolchain. CI's `slim-latest` is likewise not pinned.
+of an immutable or pristine toolchain. CI pins the BlocksDS image used for the [r12 build](https://github.com/GimoXagros/NitroSwan/actions/runs/47160034433) by digest in [build.yaml](../.github/workflows/build.yaml).
+When updating it, check that both ARM9 profiles link within the DTCM budget and pass the linked regressions.
 Use MSYS2 bash on Windows or a compatible POSIX shell; run each check separately
 or stop the shell on failure. No ROM or private BIOS is required for baseline tests.
 
@@ -66,11 +67,11 @@ python3 -m compileall -q tools tests
 python3 tools/validate_repository.py
 python3 tools/validate_localization.py
 python3 tools/run_core_regressions.py
-make -j2 NAME=NitroSwan-DS-0.7.7-custom.r11
-make -j2 NAME=NitroSwan-DSi-0.7.7-custom.r11 DSPICO_3DS_BUILD=1 \
+make -j2 NAME=NitroSwan-DS-0.7.7-custom.r12
+make -j2 NAME=NitroSwan-DSi-0.7.7-custom.r12 DSPICO_3DS_BUILD=1 \
   SPECS="$BLOCKSDS/sys/crts/dsi_arm9.specs"
-python3 tools/validate_nds.py --ds NitroSwan-DS-0.7.7-custom.r11.nds \
-  --dsi NitroSwan-DSi-0.7.7-custom.r11.nds
+python3 tools/validate_nds.py --ds NitroSwan-DS-0.7.7-custom.r12.nds \
+  --dsi NitroSwan-DSi-0.7.7-custom.r12.nds
 ```
 
 `HOST_CC` selects a host executable path/name, not shell flags or a command
@@ -92,7 +93,7 @@ Use a new directory, not cleanup commands on a working tree with private files:
 ```sh
 git clone --no-checkout https://github.com/GimoXagros/NitroSwan.git NitroSwan-clean
 cd NitroSwan-clean
-git checkout --detach v0.7.7-custom.r11
+git checkout --detach v0.7.7-custom.r12
 git submodule sync --recursive
 git submodule update --init --recursive
 ```

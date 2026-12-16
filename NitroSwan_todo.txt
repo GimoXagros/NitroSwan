@@ -1,8 +1,10 @@
 NitroSwan Todo — v0.7.7-custom.r13 (2026-12-17)
 
 r13: the user confirmed cheats and gameplay on the hardware test candidate.
-The final release rebuild has not been rechecked on hardware. Final Lap 2000
-and Final Lap Special graphics remain separate reproduction targets.
+The final release rebuild has not been rechecked on hardware. The post-r13
+Final Lap raster candidate restores the missing road patterns in melonDS.
+Check line timing, frame pacing and audio on DS and DSi/DSpico before release.
+See Docs/FinalLapRaster.md for the test scope and remaining limitations.
 
 Earlier result: user hardware verification confirms the reported character
 motion/trail, Rockman & Forte and background palette defects resolved.

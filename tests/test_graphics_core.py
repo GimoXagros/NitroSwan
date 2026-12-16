@@ -14,7 +14,7 @@ class GraphicsCoreTests(unittest.TestCase):
         raster = (ROOT / "source" / "PaletteRaster.c").read_text(encoding="utf-8")
         header = (ROOT / "source" / "PaletteRaster.h").read_text(encoding="utf-8")
         memory = (ROOT / "source" / "Memory.s").read_text(encoding="utf-8")
-        self.assertIn("MAX_BG_PALETTE_DELTAS 384", raster)
+        self.assertIn("MAX_BG_PALETTE_DELTAS 1024", raster)
         self.assertIn("PALETTE_FRAME_COUNT 3", raster)
         self.assertIn("#define WS_BG_COLORS 128", raster)
         self.assertIn("Entries 128-255", raster)
@@ -65,7 +65,7 @@ class GraphicsCoreTests(unittest.TestCase):
         self.assertEqual(hook.count("bl paletteRasterCapturePaletteWrite"), 1)
 
     def test_write_time_delta_model_coalesces_and_maps_to_next_line(self):
-        capacity = 384
+        capacity = 1024
         events = []
         dropped = 0
 
@@ -95,7 +95,7 @@ class GraphicsCoreTests(unittest.TestCase):
         self.assertTrue(all(1 <= event[0] < 144 for event in events))
 
     def test_backdrop_event_model_is_bounded_and_preserves_scanline_order(self):
-        capacity = 384
+        capacity = 1024
         previous = 0x001
         events = []
         dropped = 0
@@ -122,7 +122,7 @@ class GraphicsCoreTests(unittest.TestCase):
 
     def test_synthetic_palette_capture_and_replay_matches_ws_scanlines(self):
         ds_game_top = (192 - 144) // 2
-        capacity = 384
+        capacity = 1024
         base = {0: 0x001, 1: 0x111, 2: 0x222}
         ws_changes = {
             3: {0: 0x123},
@@ -171,7 +171,9 @@ class GraphicsCoreTests(unittest.TestCase):
         raster = (ROOT / "source" / "PaletteRaster.c").read_text(encoding="utf-8")
         main = (ROOT / "source" / "Main.c").read_text(encoding="utf-8")
         self.assertIn("#define DS_GAME_TOP ((SCREEN_HEIGHT - WS_VISIBLE_LINES) / 2)", raster)
-        self.assertIn("SetYtrigger(DS_GAME_TOP + active->delta[0].line);", raster)
+        self.assertIn("SetYtrigger(DS_GAME_TOP + active->delta[0].line - (active->adjacent ? 2 : 0));", raster)
+        self.assertIn("irqSet(IRQ_HBLANK, paletteRasterHBlankIrq);", main)
+        self.assertIn("REG_VCOUNT + 1 - DS_GAME_TOP", raster)
         self.assertIn("BG_PALETTE[index] = mapColor(active->base[index]);", raster)
         vblank = main[main.index("void myVblank(void)") : main.index("int main(")]
         self.assertLess(vblank.index("videoTileBufferVBlank();"), vblank.index("vblIrqHandler(completedOam);"))

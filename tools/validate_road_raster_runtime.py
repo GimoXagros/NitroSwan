@@ -1,0 +1,106 @@
+"""Synthetic linked ARM tests for dense color and monochrome BG raster writes."""
+
+import sys
+from pathlib import Path
+
+from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R12
+from validate_palette_mode_runtime import setup, complete
+
+
+def dense(path):
+    arm = setup(path, 1, 0xE0)
+    line = arm.address('sphinx0') + arm.address('scanline')
+    for y in range(80, 96):
+        arm.write(line, y)
+        for i in range(65, 121):
+            arm.write(arm.SCRATCH + 0x3000 + 2 * i, 0x200 + y + i, 2)
+            arm.call('paletteRasterCapturePaletteWrite', 0xFE00 + 2 * i)
+        # A second write on the same line supersedes the original.
+        arm.write(arm.SCRATCH + 0x3000 + 130, 0x400 + y, 2)
+        arm.call('paletteRasterCapturePaletteWrite', 0xFE82)
+    complete(arm)
+    count = arm.read(arm.address('paletteRasterEventsFrame'), 2)
+    dropped = arm.read(arm.address('paletteRasterDroppedFrame'), 2)
+    assert (count, dropped) == (896, 0), (count, dropped)
+    arm.call('paletteRasterVBlank')
+    assert arm.read(0x04000004, 2) >> 8 == 24 + 79
+    # Consecutive VCOUNT matches do not produce another rising edge.
+    arm.write(0x04000006, 24 + 79, 2)
+    arm.call('paletteRasterVCountIrq')
+    assert arm.read(0x04000004, 2) & 0x30 == 0x10
+    assert arm.read(0x05000082, 2) == 0x1041
+    for y in range(80, 96):
+        arm.write(0x04000006, 24 + y, 2)
+        arm.call('paletteRasterHBlankIrq')
+        assert arm.read(0x05000082, 2) == 0x1400 + y
+        assert arm.read(0x050000F0, 2) == 0x1200 + y + 120
+    assert arm.read(0x04000004, 2) & 0x30 == 0
+    # A repeated host refresh must restart, not resume the previous cursor.
+    arm.call('paletteRasterVBlank')
+    arm.call('paletteRasterVCountIrq')
+    arm.write(0x04000006, 24 + 84, 2)
+    arm.call('paletteRasterHBlankIrq')
+    assert arm.read(0x05000082, 2) == 0x1400 + 84
+    arm.call('paletteRasterPrepareStateRestore')
+    assert arm.read(0x04000004, 2) & 0x30 == 0
+    arm.write(0x04000006, 24 + 85, 2)
+    arm.call('paletteRasterHBlankIrq')
+    assert arm.read(0x05000082, 2) == 0x1400 + 84
+
+
+def mono(path):
+    arm = setup(path, 0, 0)
+    arm.call('initIOMap', 0)
+    arm.stub('intEepromReset')
+    arm.call('ioReset')
+    spx = arm.address('sphinx0')
+    arm.write(spx + arm.address('scanline'), 79)
+    arm.uc.reg_write(UC_ARM_REG_R12, spx)
+    arm.call('wsvWrite16', 0x5674, 0x20)
+    assert arm.read(spx + arm.address('wsvPalette0'), 2) == 0x5674
+    assert arm.uc.reg_read(UC_ARM_REG_R12) == spx
+    complete(arm)
+    assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 2
+    for _ in range(2):
+        arm.write(0x05000000, 0x1234, 2)
+        arm.write(0x05000200, 0x4321, 2)
+        arm.call('paletteRasterVBlank')
+        assert arm.read(0x04000004, 2) >> 8 == 104
+        assert arm.read(0x05000008, 2) == 0x600
+        assert arm.read(0x05000002, 2) == 0x601
+        arm.write(0x04000006, 104, 2)
+        arm.call('paletteRasterVCountIrq')
+        assert arm.read(0x05000008, 2) == 0x604
+        assert arm.read(0x05000002, 2) == 0x607
+        assert arm.read(0x05000006, 2) == 0x605
+        assert arm.read(0x05000000, 2) == 0x1234
+        assert arm.read(0x05000200, 2) == 0x4321
+
+
+def port_masks(path):
+    arm = setup(path, 0, 0)
+    arm.call('initIOMap', 0)
+    arm.stub('intEepromReset')
+    arm.call('ioReset')
+    spx = arm.address('sphinx0')
+    arm.write(spx + arm.address('scanline'), 42)
+    arm.uc.reg_write(UC_ARM_REG_R12, spx)
+    for port in range(0x20, 0x40):
+        arm.call('wsvWrite', 0xFF, port)
+        assert arm.uc.reg_read(UC_ARM_REG_R0) == 0xFF
+        assert arm.uc.reg_read(UC_ARM_REG_R1) == port
+        assert arm.uc.reg_read(UC_ARM_REG_R12) == spx
+        addr = spx + arm.address('wsvPalette0') + port - 0x20
+        assert arm.read(addr, 1) == (0x70 if port in (
+            0x28, 0x2A, 0x2C, 0x2E, 0x38, 0x3A, 0x3C, 0x3E) else 0x77)
+    complete(arm)
+    assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 32
+
+
+if __name__ == '__main__':
+    if not __debug__:
+        sys.exit('Assertions required')
+    for case in (mono, dense, port_masks):
+        if len(sys.argv) == 2 or case.__name__ == sys.argv[2]:
+            case(Path(sys.argv[1]))
+            print('PASS', case.__name__)

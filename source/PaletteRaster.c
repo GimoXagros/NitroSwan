@@ -11,7 +11,8 @@
 // are converted into OBJ_PALETTE by paletteTxAll and must not be replayed into
 // the upper half of BG_PALETTE.
 #define WS_BG_COLORS 128
-#define MAX_BG_PALETTE_DELTAS 384
+// Dense road gradients exceeded 800 distinct changes in one visible frame.
+#define MAX_BG_PALETTE_DELTAS 1024
 #define PALETTE_FRAME_COUNT 3
 
 typedef struct {
@@ -25,7 +26,11 @@ typedef struct {
 	PaletteDelta delta[MAX_BG_PALETTE_DELTAS];
 	u16 count;
 	u16 dropped;
-	bool replayable; // Direct RGB12 indices are valid only for color 4bpp.
+	bool replayable;
+	bool mono;
+	u8 monoPool[4];
+	u32 monoTouched;
+	bool adjacent;
 } PaletteDeltaFrame;
 
 static PaletteDeltaFrame frames[PALETTE_FRAME_COUNT];
@@ -44,6 +49,7 @@ volatile u16 paletteRasterVCountIrqsFrame;
 volatile u16 paletteRasterVCountIrqsMaximum;
 static u16 previousPalette[WS_BG_COLORS];
 static u16 previousBackdrop;
+static u16 lastDelta[WS_BG_COLORS];
 #ifdef WSC_VIDEO_TRACE
 static u16 traceLastVCountIrqs;
 #endif
@@ -78,8 +84,8 @@ static inline u16 backdropRawColor(const u16 *palette) {
 }
 
 static void stopReplayIrq(void) {
-	irqDisable(IRQ_VCOUNT);
-	REG_DISPSTAT &= ~DISP_YTRIGGER_IRQ;
+	irqDisable(IRQ_VCOUNT | IRQ_HBLANK);
+	REG_DISPSTAT &= ~(DISP_YTRIGGER_IRQ | DISP_HBLANK_IRQ);
 }
 
 static void quiesceRaster(void) {
@@ -109,12 +115,12 @@ static void resumeRaster(const WsHeader *header, bool resetMetrics) {
 		paletteRasterVCountIrqsFrame = 0;
 		paletteRasterVCountIrqsMaximum = 0;
 	}
-	if (colorHardware) {
+	if (header != NULL) {
 		resetCaptureFrame(&frames[0]);
-		snapshotBase(&frames[0]);
+		if (frames[0].replayable && !frames[0].mono) snapshotBase(&frames[0]);
 	}
 	const int oldIme = enterCriticalSection();
-	rasterEnabled = colorHardware;
+	rasterEnabled = header != NULL;
 	wsvVideoWriteCallbackEnabled = colorHardware;
 	leaveCriticalSection(oldIme);
 }
@@ -133,7 +139,10 @@ static void snapshotBase(PaletteDeltaFrame *frame) {
 static void resetCaptureFrame(PaletteDeltaFrame *frame) {
 	frame->count = 0;
 	frame->dropped = 0;
-	frame->replayable = directColorPalette();
+	frame->mono = !(sphinx0.videoMode & 0x80);
+	frame->monoTouched = 0;
+	frame->adjacent = false;
+	frame->replayable = frame->mono || directColorPalette();
 }
 
 static void setBaseColor(PaletteDeltaFrame *frame, unsigned int index, u16 rawColor) {
@@ -145,14 +154,19 @@ static void setBaseColor(PaletteDeltaFrame *frame, unsigned int index, u16 rawCo
 static void appendDelta(unsigned int line, unsigned int index, u16 rawColor) {
 	PaletteDeltaFrame *frame = &frames[captureFrame];
 	const u16 color = rawColor & 0x0FFF;
-	for (int event = frame->count - 1;
-		event >= 0 && frame->delta[event].line == line; event--) {
-		if (frame->delta[event].index == index) {
-			frame->delta[event].color = color;
-			return;
-		}
+	// Validate the cached slot against this capture, including after a swap.
+	const unsigned int slot = lastDelta[index];
+	if (slot < frame->count && frame->delta[slot].line == line &&
+			frame->delta[slot].index == index) {
+		frame->delta[slot].color = color;
+		return;
 	}
 	if (frame->count < MAX_BG_PALETTE_DELTAS) {
+		if (frame->count) {
+			const u8 prev = frame->delta[frame->count - 1].line;
+			if (prev + 1u == line) frame->adjacent = true;
+		}
+		lastDelta[index] = frame->count;
 		frame->delta[frame->count++] =
 			(PaletteDelta){(u8)line, (u8)index, color};
 	}
@@ -161,8 +175,35 @@ static void appendDelta(unsigned int line, unsigned int index, u16 rawColor) {
 	}
 }
 
+void paletteRasterMonoWrite(unsigned int value, unsigned int port, unsigned int old) {
+	PaletteDeltaFrame *frame = &frames[captureFrame];
+	const u32 line = sphinx0.scanline;
+	if (!rasterEnabled || !frame->mono || !frame->replayable ||
+			(sphinx0.videoMode & 0x80) || line >= WS_VISIBLE_LINES - 1) return;
+	const unsigned int index = port - 0x20;
+	if (index >= 32) return;
+	// Remember only the bytes we must undo after the legacy palette upload.
+	if (!(frame->monoTouched & (1u << index))) {
+		frame->base[index] = old;
+		frame->monoTouched |= 1u << index;
+	}
+	appendDelta(line + 1, index, value);
+}
+
+static void applyMonoByte(const PaletteDeltaFrame *frame, unsigned int index, u8 value) {
+	// Match Gfx.s bnwTx: slots 4..7 are opaque, 1..3 transparent; slot 0
+	// belongs to the backdrop. Never write the sprite palette here.
+	const unsigned int pos = (index >> 1) * 16 + (index & 1) * 2;
+	for (unsigned int i = 0; i < 2; i++, value >>= 4) {
+		const u8 pair = frame->monoPool[(value & 7) >> 1];
+		const u16 mapped = MAPPED_BNW[(pair >> ((value & 1) * 4)) & 15];
+		BG_PALETTE[pos + i + 4] = mapped;
+		if ((pos + i) & 15) BG_PALETTE[pos + i] = mapped;
+	}
+}
+
 static void captureBackdropWrite(void) {
-	if (!canCapturePalette()) {
+	if (frames[captureFrame].mono || !canCapturePalette()) {
 		return;
 	}
 	const u16 *palette = (const u16 *)sphinx0.paletteRAM;
@@ -208,7 +249,7 @@ void paletteRasterCapturePaletteWrite(unsigned int address) {
 	if (!wsvVideoWriteCallbackEnabled || address < 0xFE00 || address > 0xFFFF) {
 		return;
 	}
-	if (!canCapturePalette()) {
+	if (frames[captureFrame].mono || !canCapturePalette()) {
 		return;
 	}
 	const u16 *palette = (const u16 *)sphinx0.paletteRAM;
@@ -242,7 +283,13 @@ void paletteRasterFrameComplete(void) {
 
 	const int finishedFrame = captureFrame;
 	PaletteDeltaFrame *finished = &frames[finishedFrame];
-	if (!canCapturePalette()) {
+	if (finished->mono) {
+		finished->replayable = finished->monoTouched && !(sphinx0.videoMode & 0x80);
+		__builtin_memcpy(finished->monoPool, &sphinx0.color01, 4);
+	} else {
+		canCapturePalette();
+	}
+	if (!finished->replayable) {
 		finished->count = 0;
 		finished->dropped = 0;
 	}
@@ -271,7 +318,8 @@ void paletteRasterBeginFrame(void) {
 		return;
 	}
 	resetCaptureFrame(&frames[captureFrame]);
-	snapshotBase(&frames[captureFrame]);
+	if (frames[captureFrame].replayable && !frames[captureFrame].mono)
+		snapshotBase(&frames[captureFrame]);
 }
 
 void paletteRasterVBlank(void) {
@@ -305,8 +353,14 @@ void paletteRasterVBlank(void) {
 		return;
 	}
 #if PALETTE_RASTER_DIAGNOSTIC == PALETTE_RASTER_BG_ONLY
-	for (unsigned int index = 0; index < WS_BG_COLORS; index++) {
-		BG_PALETTE[index] = mapColor(active->base[index]);
+	if (active->mono) {
+		for (unsigned int i = 0; i < 32; i++) {
+			if (active->monoTouched & (1u << i)) applyMonoByte(active, i, active->base[i]);
+		}
+	} else {
+		for (unsigned int index = 0; index < WS_BG_COLORS; index++) {
+			BG_PALETTE[index] = mapColor(active->base[index]);
+		}
 	}
 #endif
 	replayCursor = 0;
@@ -314,13 +368,16 @@ void paletteRasterVBlank(void) {
 		stopReplayIrq();
 		return;
 	}
-	SetYtrigger(DS_GAME_TOP + active->delta[0].line);
+	// A VCOUNT match is edge-triggered: adjacent matches can leave the
+	// status bit high. Start HBlank service ahead of the first dense row.
+	stopReplayIrq();
+	SetYtrigger(DS_GAME_TOP + active->delta[0].line - (active->adjacent ? 2 : 0));
 	REG_DISPSTAT |= DISP_YTRIGGER_IRQ;
 	irqEnable(IRQ_VCOUNT);
 #endif
 }
 
-void paletteRasterVCountIrq(void) {
+static ITCM_CODE __attribute__((target("arm"))) void replayLine(bool hblank) {
 #if PALETTE_RASTER_DIAGNOSTIC == PALETTE_RASTER_CAPTURE_ONLY
 	stopReplayIrq();
 #else
@@ -335,24 +392,42 @@ void paletteRasterVCountIrq(void) {
 		stopReplayIrq();
 		return;
 	}
-	paletteRasterVCountIrqsFrame++;
-	if (replayCursor >= active->count) {
+	if (!hblank) paletteRasterVCountIrqsFrame++;
+	unsigned int cursor = replayCursor;
+	const unsigned int count = active->count;
+	if (cursor >= count) {
 		stopReplayIrq();
 		return;
 	}
-	const u8 line = active->delta[replayCursor].line;
-	do {
-		const PaletteDelta *event = &active->delta[replayCursor++];
-		BG_PALETTE[event->index] = mapColor(event->color);
-	} while (replayCursor < active->count && active->delta[replayCursor].line == line);
-
-	if (replayCursor < active->count) {
-		SetYtrigger(DS_GAME_TOP + active->delta[replayCursor].line);
+	if (hblank != active->adjacent) {
+		if (!hblank) {
+			irqDisable(IRQ_VCOUNT);
+			REG_DISPSTAT = (REG_DISPSTAT & ~DISP_YTRIGGER_IRQ) | DISP_HBLANK_IRQ;
+			irqEnable(IRQ_HBLANK);
+		}
+		return;
 	}
-	else {
-		stopReplayIrq();
+	// HBlank follows the visible pixels. Consume all writes due for the
+	// following line, including any late batch after a delayed interrupt.
+	int line = hblank ? (int)REG_VCOUNT + 1 - DS_GAME_TOP : active->delta[cursor].line;
+	const bool mono = active->mono;
+	while (cursor < count && active->delta[cursor].line <= line) {
+		const PaletteDelta *event = &active->delta[cursor++];
+		if (mono) applyMonoByte(active, event->index, event->color);
+		else BG_PALETTE[event->index] = mapColor(event->color);
 	}
+	replayCursor = cursor;
+	if (cursor == count) stopReplayIrq();
+	else if (!hblank) SetYtrigger(DS_GAME_TOP + active->delta[cursor].line);
 #endif
+}
+
+void paletteRasterVCountIrq(void) {
+	replayLine(false);
+}
+
+void paletteRasterHBlankIrq(void) {
+	replayLine(true);
 }
 
 #ifdef WSC_VIDEO_TRACE

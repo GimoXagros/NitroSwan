@@ -21,12 +21,14 @@ void paletteRasterConfigure(const WsHeader *header);
 void paletteRasterPrepareStateRestore(void);
 void paletteRasterCompleteStateRestore(const WsHeader *header);
 void paletteRasterCapturePaletteWrite(unsigned int address);
+void paletteRasterMonoWrite(unsigned int value, unsigned int port, unsigned int old);
 void wsvVideoRegisterWriteCallback(unsigned int port);
 void paletteRasterFrameComplete(void);
 void paletteRasterCommitFrame(void);
 void paletteRasterBeginFrame(void);
 void paletteRasterVBlank(void);
 void paletteRasterVCountIrq(void);
+void paletteRasterHBlankIrq(void);
 
 extern bool wsvVideoWriteCallbackEnabled;
 extern volatile u16 paletteRasterEventsFrame;

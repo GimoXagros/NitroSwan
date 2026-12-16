@@ -53,7 +53,7 @@
 ;@----------------------------------------------------------------------------
 ioReset:
 ;@----------------------------------------------------------------------------
-	stmfd sp!,{lr}
+	stmfd sp!,{r4,lr}
 
 	mov r0,#0xF
 	strb r0,lastBattery
@@ -61,7 +61,31 @@ ioReset:
 	ldrb r0,joyMapping
 	bl setJoyMapping
 
-	ldmfd sp!,{pc}
+	;@ Sphinx rebuilds its port table on reset. Observe only palette writes,
+	;@ rather than sampling all 32 registers on every emulated scanline.
+	mov r4,#0x20
+1:
+	mov r0,r4
+	ldr r1,=monoPaletteWrite
+	bl wsvSetIOPortOut
+	add r4,r4,#1
+	cmp r4,#0x40
+	blo 1b
+	ldmfd sp!,{r4,pc}
+
+monoPaletteWrite:
+	;@ Match wsvPaletteW and wsvPaletteTrW (transparent low nibble).
+	stmfd sp!,{r0-r3,spxptr,lr}
+	and r2,r1,#9
+	cmp r2,#8
+	andeq r0,r0,#0x70
+	andne r0,r0,#0x77
+	add r3,spxptr,#wsvRegs
+	ldrb r2,[r3,r1]
+	cmp r0,r2
+	strbne r0,[r3,r1]
+	blne paletteRasterMonoWrite
+	ldmfd sp!,{r0-r3,spxptr,pc}
 
 ;@----------------------------------------------------------------------------
 setJoyMapping:				;@ r0 = type

@@ -102,6 +102,11 @@ jobs:
           /tmp/nitroswan-validation/bin/python tools/validate_palette_mode_runtime.py build/NitroSwan-DS-0.7.7-custom.r13.elf
           /tmp/nitroswan-validation/bin/python tools/validate_palette_mode_runtime.py build/NitroSwan-DSi-0.7.7-custom.r13.elf
 
+      - name: Verify monochrome writes and dense BG raster replay
+        run: |
+          /tmp/nitroswan-validation/bin/python tools/validate_road_raster_runtime.py build/NitroSwan-DS-0.7.7-custom.r13.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_road_raster_runtime.py build/NitroSwan-DSi-0.7.7-custom.r13.elf
+
       - name: Validate executable headers and embedded banners
         run: |
           python3 tools/validate_nds.py --ds NitroSwan-DS-0.7.7-custom.r13.nds \

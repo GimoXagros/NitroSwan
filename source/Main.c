@@ -108,7 +108,8 @@ int main(int argc, char **argv) {
 	irqSet(IRQ_VBLANK, myVblank);
 #if PALETTE_RASTER_DIAGNOSTIC != PALETTE_RASTER_CAPTURE_ONLY
 	irqSet(IRQ_VCOUNT, paletteRasterVCountIrq);
-	irqDisable(IRQ_VCOUNT);
+	irqSet(IRQ_HBLANK, paletteRasterHBlankIrq);
+	irqDisable(IRQ_VCOUNT | IRQ_HBLANK);
 #endif
 	setupGUI();
 #ifdef RENDERER_ABI_SELF_TEST

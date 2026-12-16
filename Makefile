@@ -167,6 +167,8 @@ CXXFLAGS	+= $(WARNFLAGS) $(INCLUDEFLAGS) $(DEFINES) \
 		   -fno-exceptions -fno-rtti \
 		   -specs=$(SPECS)
 
+# ARMV30MZ and the SDK need 4832 bytes. Keep the linker's overflow check.
+LDFLAGS		+= -Wl,--defsym,__dtcm_data_size=0x1400
 LDFLAGS		+= $(ARCH) $(LIBDIRSFLAGS) -Wl,-Map,$(MAP) $(DEFINES) \
 		   -Wl,--start-group $(LIBS) -Wl,--end-group -specs=$(SPECS)
 

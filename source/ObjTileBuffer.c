@@ -15,6 +15,9 @@
 #define BG_BANK_BYTES 0x8000
 #define BG_BASE_OFFSET 0x8000
 #define BG_ALT_OFFSET 0x8000
+// VRAM A: decoder banks at 0x06008000 and 0x06010000; the final 32 KiB
+// (tile base 6) is display-only. Sphinx reads the decoder offset with LDRH.
+#define BG_SNAPSHOT_OFFSET 0x10000
 #define COLOR_TILE_MARKERS 1024
 #define MONO_TILE_MARKERS 256
 #define OBJ_PALETTE_BYTES 0x200
@@ -23,12 +26,11 @@
 typedef struct {
 	u32 frameGeneration;
 	u32 tileGeneration;
+	u32 bgTileOffset;
 	u16 objTileOffset;
-	u16 bgTileOffset;
 	u16 dirtyObjTiles;
 	u16 seedBytes;
 	u8 objSnapshotEnabled;
-	u8 reserved[3];
 } CompletedFrameDescriptor;
 
 typedef struct {
@@ -42,7 +44,7 @@ typedef struct {
 volatile u16 wsvObjTileOffset;
 volatile u16 wsvObjReadyTileOffset;
 volatile u16 wsvBgTileOffset;
-volatile u16 wsvBgReadyTileOffset;
+volatile u32 wsvBgReadyTileOffset;
 u8 wsvObjTileSnapshots[OBJ_BANK_BYTES * 2] __attribute__((aligned(4)));
 volatile u16 objTilesConvertedWSFrame;
 volatile u16 objTilesConvertedMaximum;
@@ -98,9 +100,12 @@ static unsigned int captureDirtyMarkers(const u8 *dirty,
 	unsigned int markerCount, unsigned int cleanMask) {
 	unsigned int count = 0;
 	const u32 cleanWord = cleanMask * 0x01010101U;
+	// Cart.s aligns DIRTYTILES to 16 bytes; both scan offsets and the stride
+	// preserve word alignment. Keep the byte array alias-safe on ARM9.
+	dirty = __builtin_assume_aligned(dirty, sizeof(u32));
 	for (unsigned int group = 0; group < markerCount / 4; group++) {
 		u32 markers;
-		memcpy(&markers, &dirty[group * 4], sizeof(markers));
+		__builtin_memcpy(&markers, &dirty[group * 4], sizeof(markers));
 		if (markers == cleanWord) {
 			continue;
 		}
@@ -120,6 +125,42 @@ static void seedBgBank(unsigned int sourceOffset, unsigned int destinationOffset
 	// Keep the displayed character base immutable until VBlank. This is decoded
 	// tile storage, not a framebuffer, and uses otherwise unused main BG VRAM.
 	memcpy(destination, source, BG_BANK_BYTES);
+	bgBytesCopiedFrame += BG_BANK_BYTES;
+}
+
+static bool bgDisplayed(unsigned int offset) {
+	// Both layers select the same character base in videoTileBufferVBlank.
+	return (REG_BG0CNT & BG_TILE_BASE(15)) == BG_TILE_BASE((BG_BASE_OFFSET + offset) >> 14);
+}
+
+static void prepareBgBank(void) {
+	const unsigned int source = wsvBgTileOffset;
+	const unsigned int next = source ^ BG_ALT_OFFSET;
+	// Only the main thread can publish a new ready slot. An IRQ can consume
+	// it, so sample the slot before reading which bank is on screen.
+	const int ready = readyFrameSlot;
+	if (bgDisplayed(next)) {
+		if (ready < 0 || wsvBgReadyTileOffset != source) {
+			// No completed frame owns the off-screen bank (e.g. after reset).
+			return;
+		}
+		// Preserve the completed image, then decode in place. Neither the
+		// displayed bank nor the ready slot refers to the snapshot during copy.
+		seedBgBank(source, BG_SNAPSHOT_OFFSET);
+		const int oldIme = enterCriticalSection();
+		if (readyFrameSlot == ready) {
+			completedSlots[ready].descriptor.bgTileOffset = BG_SNAPSHOT_OFFSET;
+			wsvBgReadyTileOffset = BG_SNAPSHOT_OFFSET;
+			leaveCriticalSection(oldIme);
+			return;
+		}
+		leaveCriticalSection(oldIme);
+		// VBlank consumed source during the copy. The old display bank is
+		// now free, and the snapshot must not replace the new active frame.
+	}
+	seedBgBank(source, next);
+	wsvBgTileOffset = next;
+	bgBufferSwapCount++;
 }
 
 static void seedObjBank(unsigned int sourceOffset, unsigned int destinationOffset) {
@@ -158,8 +199,9 @@ void objTileBufferReset(void) {
 #endif
 	wsvObjTileOffset = 0;
 	wsvObjReadyTileOffset = 0;
-	wsvBgTileOffset = 0;
-	wsvBgReadyTileOffset = 0;
+	// State restore can decode immediately, without a line-zero BeginFrame.
+	wsvBgTileOffset = bgDisplayed(0) ? BG_ALT_OFFSET : 0;
+	wsvBgReadyTileOffset = wsvBgTileOffset;
 	memset(wsvObjTileSnapshots, 0, sizeof(wsvObjTileSnapshots));
 	memset(completedSlots, 0, sizeof(completedSlots));
 	objTilesConvertedWSFrame = 0;
@@ -220,15 +262,10 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 		bgDirtyMarkersMaximum = bgDirty;
 	}
 	if (bgDirty != 0) {
-		const unsigned int sourceOffset = wsvBgTileOffset;
-		const unsigned int destinationOffset = sourceOffset ^ BG_ALT_OFFSET;
-		seedBgBank(sourceOffset, destinationOffset);
-		wsvBgTileOffset = destinationOffset;
-		bgBytesCopiedFrame = BG_BANK_BYTES;
+		prepareBgBank();
 		if (bgBytesCopiedFrame > bgBytesCopiedMaximum) {
 			bgBytesCopiedMaximum = bgBytesCopiedFrame;
 		}
-		bgBufferSwapCount++;
 	}
 
 	if (!color4bpp) {

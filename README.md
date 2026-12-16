@@ -191,9 +191,12 @@ Some info about the emulator and game...
 ## Cheats
 
 Put a text file beside the game with the same basename and a `.cht` extension.
-For example, `MyGame.wsc` uses `MyGame.cht`. The file is read automatically
-after the game loads. Press A in `File > Cheats` to toggle an entry; the enabled
-state is saved immediately.
+For example, `MyGame.wsc` uses `MyGame.cht`. For ZIP files, use the archive
+basename. If this file cannot be opened, NitroSwan checks `/nitroswan` and then
+`/data/nitroswan` for the saved game basename. Only one file is loaded.
+Press A in `File > Cheats` to toggle an entry. NitroSwan saves the enabled
+state back to the file it loaded, even after the working directory changes.
+Keep a backup: toggling rewrites the parsed entries, not comments or formatting.
 
 ```text
 # Address:value enabled description

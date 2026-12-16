@@ -7,8 +7,8 @@ See Docs/ReleaseValidation-r10.md for candidate/final-build evidence boundaries.
 PR #11/#12 are integrated into main for r10; historical releases are preserved.
 
 Next priorities (estimates, not delivery promises):
-  P1 / High: isolate the independent BG active-bank lifetime counterexample
-             with several guest frames before host VBlank; confirm game impact.
+  P1 / High: verify the BG snapshot change on hardware with multiple guest
+             frames per VBlank; linked ARM coverage is not a scanout test.
   P1 / High: full reset/ROM-switch/failing-ROM-load/save-load/BIOS/LCD matrix,
              including safe behavior after partially failed ROM reads.
   P1 / Medium: retain tested Rockman Crystal/Auto, One Piece sky/motion and

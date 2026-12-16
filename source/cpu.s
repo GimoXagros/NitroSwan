@@ -200,5 +200,22 @@ cpuReset:					;@ Called by loadCart/resetGame, r0 = type
 	ldmfd sp!,{v30ptr,lr}
 	bx lr
 ;@----------------------------------------------------------------------------
+;@ The core byte accessors assume a live V30 context. C callers, including
+;@ cheatsApply after run() returns, own r11. Save it with LR for 8-byte alignment.
+	.global cheatReadByte
+	.type cheatReadByte, %function
+cheatReadByte:
+	stmfd sp!,{v30ptr,lr}
+	ldr v30ptr,=V30OpTable
+	bl cpuReadMem20
+	ldmfd sp!,{v30ptr,pc}
+
+	.global cheatWriteByte
+	.type cheatWriteByte, %function
+cheatWriteByte:
+	stmfd sp!,{v30ptr,lr}
+	ldr v30ptr,=V30OpTable
+	bl cpuWriteMem20
+	ldmfd sp!,{v30ptr,pc}
 	.end
 #endif // __arm__

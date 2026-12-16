@@ -24,7 +24,12 @@ class ArmImage:
     def __init__(self, path):
         self.uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
         self.symbols = {}
-        for start, size in ((0x01000000, 0x10000), (0x02000000, 0x1000000),
+        # BlocksDS 2 moved ITCM. Map only the linked alias for this binary.
+        with path.open('rb') as source:
+            itcm = ELFFile(source).get_section_by_name('.itcm')['sh_addr']
+        if itcm not in (0x01000000, 0x01FF0000):
+            raise ValueError(f'Unexpected ARM9 ITCM base: {itcm:#x}')
+        for start, size in ((itcm, 0x8000), (0x02000000, 0x1000000),
                             (0x04000000, 0x10000), (0x05000000, 0x10000),
                             (0x06000000, 0x800000), (0x07000000, 0x10000)):
             self.uc.mem_map(start, size)

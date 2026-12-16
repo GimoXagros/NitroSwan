@@ -40,8 +40,8 @@ typedef struct {
 	u16 objReadyOffset;
 	u16 objPublishedOffset;
 	u16 bgBuildOffset;
-	u16 bgReadyOffset;
-	u16 bgPublishedOffset;
+	u32 bgReadyOffset;
+	u32 bgPublishedOffset;
 	u16 dirtyObjTiles;
 	u16 paletteEvents;
 	u16 paletteDrops;
@@ -221,7 +221,7 @@ void rendererTraceFlush(void) {
 			(unsigned long)entry.objPublishedTileGeneration,
 			entry.objBuildOffset, entry.objReadyOffset,
 			entry.objPublishedOffset, entry.bgBuildOffset,
-			entry.bgReadyOffset, entry.bgPublishedOffset,
+			(unsigned int)entry.bgReadyOffset, (unsigned int)entry.bgPublishedOffset,
 			entry.dirtyObjTiles, (unsigned long)entry.objSeedBytes,
 			(unsigned long)entry.objPublishBytes,
 			(unsigned long long)entry.objTotalBytes,

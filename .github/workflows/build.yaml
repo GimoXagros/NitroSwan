@@ -53,6 +53,16 @@ jobs:
           /tmp/nitroswan-validation/bin/python tools/validate_rtc_runtime.py build/NitroSwan-DS-0.7.7-custom.r12.elf
           /tmp/nitroswan-validation/bin/python tools/validate_rtc_runtime.py build/NitroSwan-DSi-0.7.7-custom.r12.elf
 
+      - name: Execute linked ARM cartridge save regressions
+        run: |
+          /tmp/nitroswan-validation/bin/python tools/validate_nvram_runtime.py build/NitroSwan-DS-0.7.7-custom.r12.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_nvram_runtime.py build/NitroSwan-DSi-0.7.7-custom.r12.elf
+
+      - name: Execute linked ARM cheat ABI and path checks
+        run: |
+          /tmp/nitroswan-validation/bin/python tools/validate_cheat_runtime.py build/NitroSwan-DS-0.7.7-custom.r12.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_cheat_runtime.py build/NitroSwan-DSi-0.7.7-custom.r12.elf
+
       - name: Validate linked renderer ABI
         run: |
           python3 tools/validate_renderer_abi.py \
@@ -71,6 +81,11 @@ jobs:
         run: |
           /tmp/nitroswan-validation/bin/python tools/validate_character_motion_runtime.py build/NitroSwan-DS-0.7.7-custom.r12.elf
           /tmp/nitroswan-validation/bin/python tools/validate_character_motion_runtime.py build/NitroSwan-DSi-0.7.7-custom.r12.elf
+
+      - name: Execute linked ARM BG ownership and VBlank interleavings
+        run: |
+          /tmp/nitroswan-validation/bin/python tools/validate_bg_lifetime_runtime.py build/NitroSwan-DS-0.7.7-custom.r12.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_bg_lifetime_runtime.py build/NitroSwan-DSi-0.7.7-custom.r12.elf
 
       - name: Execute linked ARM DMA quiescence regressions
         run: |

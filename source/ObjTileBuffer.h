@@ -20,7 +20,8 @@ void videoTileBufferPublishPalette(void);
 extern volatile u16 wsvObjTileOffset;
 extern volatile u16 wsvObjReadyTileOffset;
 extern volatile u16 wsvBgTileOffset;
-extern volatile u16 wsvBgReadyTileOffset;
+// Only the display side can address the third 32 KiB bank.
+extern volatile u32 wsvBgReadyTileOffset;
 extern u8 wsvObjTileSnapshots[];
 extern volatile u16 objTilesConvertedWSFrame;
 extern volatile u16 objTilesConvertedMaximum;
@@ -54,8 +55,8 @@ typedef struct {
 	u16 objReadyOffset;
 	u16 objPublishedOffset;
 	u16 bgBuildOffset;
-	u16 bgReadyOffset;
-	u16 bgPublishedOffset;
+	u32 bgReadyOffset;
+	u32 bgPublishedOffset;
 	s16 readySlot;
 	s16 activeSlot;
 } ObjTileTraceState;

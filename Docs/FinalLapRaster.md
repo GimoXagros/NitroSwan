@@ -133,6 +133,37 @@ refresh, capture capacity and the main-memory read budget of a two-event
 HBlank. Compare displayed road features, not pixel equality across
 different real-game runs; input sampling differs with execution cost.
 
+## Shared BG snapshot follow-up (2026-12-18)
+
+The full-copy rule for display-only snapshots above describes the earlier
+candidate. Each 32 KiB destination now has a separate mask of the 1 KiB
+blocks that may differ from the current decoder bank. The masks accumulate
+across skipped swaps. A copy uses the mask from **before** the next decode;
+after synchronization the destination only lacks the upcoming changes.
+Initial state, reset, restore and format changes invalidate both histories.
+The copy loop runs in ARM9 ITCM. Snapshot ownership, the post-copy VBlank
+check, the 16-bit decoder offset and all DMA channels remain unchanged.
+
+The linked BG test checks full and partial copies interrupted by VBlank,
+untouched bytes, first and last blocks, and two successive in-place updates
+for all four video formats. The partial-copy interruption probe uses packed
+4bpp; the general sequence also covers IME disabled and enabled. These are
+simulated interleavings, not proof of physical LCD timing.
+
+Using the same 600-guest-frame protocol as above, the probe and final
+DS-mode builds both took 1543 host frames in 2000 and 2235 in Special.
+The prior ba15235 build took 1551 and 2238. The 2000 gap versus r13 is
+36 frames (2.4%). Special is effectively flat: a second comparison with
+menu inputs aligned by published generation gave 2248 vs 2246. Do not
+interpret the small differences as measured hardware FPS improvements.
+The probe and final build matched each other at the seven road checkpoints
+per title. No palette capture overflow was observed.
+
+In a separate comparison against ba15235, 192 synthetic updates per
+profile matched the displayed, working and ready BG banks, OBJ data and
+control writes. Recorded BG copies went from 3,691,520 to 2,570,240 bytes
+per profile in that workload, not a 30% improvement in game speed.
+
 ## Not yet established
 
 The runner reached generation 2750 in 6,208 vs 6,435 host frames (2000)

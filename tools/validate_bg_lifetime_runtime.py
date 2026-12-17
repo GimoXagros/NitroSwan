@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+from elftools.elf.elffile import ELFFile
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import (
     UC_ARM_REG_CPSR,
@@ -60,6 +61,10 @@ def validate_sequence(path, mode, ime):
         end=0x04000FFF,
     )
     # No VBlank after the second and third completions: newest ready wins.
+    spill_traffic = []
+    a.uc.hook_add(UC_HOOK_MEM_WRITE,
+                  lambda uc, op, addr, size, value, data: spill_traffic.append(size),
+                  begin=SPILL, end=SPILL + BANK - 1)
     last = None
     for index in range(7):
         active = display(a)
@@ -76,6 +81,7 @@ def validate_sequence(path, mode, ime):
             a.write(dirty + group, 0, 1)
             a.uc.mem_write(raw + 32 * group, bytes([index * 31 + 1]) * 32)
         writes.clear()
+        spill_traffic.clear()
         invoke(a, "newFrame")
         assert display(a) == active and bank(a, active) == protected, (mode, index)
         assert all(addr == IME for addr, size in writes), writes[:5]
@@ -83,11 +89,26 @@ def validate_sequence(path, mode, ime):
         here = BG + a.read(a.address("wsvBgTileOffset"), 2)
         current = bank(a, here)
         assert a.read(a.address("bgBytesCopiedFrame")) <= BANK
+        if index == 2:
+            assert sum(spill_traffic) == BANK  # First snapshot is uninitialized.
+        if index == 3:
+            # Only the first group changed since the first snapshot.
+            assert sum(spill_traffic) == 1024, (mode, sum(spill_traffic))
+        if index == 4:
+            # Neither in-place decode synchronized the other decoder bank.
+            assert a.read(a.address("bgBytesCopiedFrame")) == 2048
         if last is not None:
             if index == 5:
                 assert current == last and a.read(a.address("bgBytesCopiedFrame")) == 0
             else:
                 assert current != last
+                stride = 32 if color else 64
+                # Both halves of a 2bpp bank must preserve all untouched tiles.
+                for base in ((0,) if color else (0, BANK // 2)):
+                    pos = base + group * stride
+                    end = base + count * stride
+                    assert current[base:pos] == last[base:pos]
+                    assert current[pos+stride:end] == last[pos+stride:end]
                 assert (
                     current[:32] == last[:32] if group else current[-32:] == last[-32:]
                 )
@@ -173,13 +194,23 @@ def sparse_swaps(path, mode, ime):
             assert copied <= 1024, (mode, n, copied)
 
 
-def interrupt_copy(path):
+def interrupt_copy(path, partial):
     a = setup(path)
+    with path.open("rb") as stream:
+        section = ELFFile(stream).get_section_by_name(".itcm")
+        start = section["sh_addr"]
+        assert start <= a.address("seedBgBank") < start + section["sh_size"]
     packed_tile(a, 0x11)
     complete(a)
     a.call("videoTileBufferVBlank")
     packed_tile(a, 0x22)
     complete(a)
+    if partial:
+        # Establish the snapshot, then interrupt the next sparse refresh.
+        packed_tile(a, 0x44)
+        complete(a)
+        assert a.read(SPILL) == 0x22222222
+    ready_word = 0x44444444 if partial else 0x22222222
     a.write(a.address("DIRTYTILES") + 0x200, 0, 1)
     a.uc.mem_write(a.address("wsRAM") + 0x4000, b"\x33" * 32)
     # Stop at an instruction boundary, not partway through a multiple store.
@@ -192,9 +223,8 @@ def interrupt_copy(path):
         if seen:
             uc.emu_stop()
 
-    mem = a.uc.hook_add(
-        UC_HOOK_MEM_WRITE, mark, begin=SPILL + BANK // 2, end=SPILL + BANK // 2 + 31
-    )
+    midpoint = SPILL + (512 if partial else BANK // 2)
+    mem = a.uc.hook_add(UC_HOOK_MEM_WRITE, mark, begin=midpoint, end=midpoint + 31)
     code = a.uc.hook_add(UC_HOOK_CODE, stop)
     sp = a.uc.reg_read(UC_ARM_REG_SP)
     a.uc.reg_write(UC_ARM_REG_R0, 0xE0)
@@ -209,14 +239,16 @@ def interrupt_copy(path):
     a.uc.reg_write(UC_ARM_REG_SP, sp - 0x4000)
     a.call("videoTileBufferVBlank")
     newly_active = display(a)
-    assert newly_active != SPILL and a.read(newly_active) == 0x22222222
+    assert newly_active != SPILL and a.read(newly_active) == ready_word
     a.uc.context_restore(saved)
     a.uc.emu_start(pc | thumb, a.RETURN, count=2000000)
     assert (
         a.uc.reg_read(UC_ARM_REG_PC) == a.RETURN and a.uc.reg_read(UC_ARM_REG_SP) == sp
     )
     a.call("transferVRAM16Packed")
-    assert a.read(newly_active) == 0x22222222 and a.read(IME) == 1
+    assert a.read(newly_active) == ready_word and a.read(IME) == 1
+    if partial:
+        assert a.read(a.address("bgBytesCopiedFrame")) == 2048
     complete(a)
     a.call("videoTileBufferVBlank")
     assert a.read(display(a)) == 0x33333333
@@ -234,5 +266,6 @@ if __name__ == "__main__":
         for initial_ime in (0, 1):
             sparse_swaps(target, video_mode, initial_ime)
         print(f"PASS sparse BG traffic and retained pixels {video_mode:#04x}")
-    interrupt_copy(target)
-    print("PASS VBlank during snapshot copy")
+    for partial in (False, True):
+        interrupt_copy(target, partial)
+    print("PASS VBlank during full and sparse snapshot copies")

@@ -67,6 +67,7 @@ volatile u32 bgBufferSwapCount;
 static bool modeInitialized;
 static u8 previousFormat;
 static u32 bgBankDifferences;
+static u32 bgSnapshotDifferences;
 static volatile bool objSnapshotEnabled;
 static volatile bool rendererQuiesced = true;
 static u32 objBuildGeneration;
@@ -126,7 +127,8 @@ static unsigned int captureDirtyMarkers(const u8 *dirty,
 	return count;
 }
 
-static void seedBgBank(unsigned int sourceOffset, unsigned int destinationOffset, u32 blocks) {
+static ITCM_CODE __attribute__((target("arm"))) void seedBgBank(unsigned int sourceOffset,
+		unsigned int destinationOffset, u32 blocks) {
 	const u8 *source = (const u8 *)BG_GFX + BG_BASE_OFFSET + sourceOffset;
 	u8 *destination = (u8 *)BG_GFX + BG_BASE_OFFSET + destinationOffset;
 
@@ -163,9 +165,12 @@ static bool bgDisplayed(unsigned int offset) {
 static void prepareBgBank(u32 changes) {
 	const unsigned int source = wsvBgTileOffset;
 	const unsigned int next = source ^ BG_ALT_OFFSET;
+	// Each destination may be several guest frames behind. Accumulate the
+	// upcoming decode for both, but only copy changes already in the source.
 	const u32 previous = bgBankDifferences;
-	// An in-place decode or a display-only snapshot breaks the swap history.
-	bgBankDifferences = UINT32_MAX;
+	const u32 snapshot = bgSnapshotDifferences;
+	bgBankDifferences |= changes;
+	bgSnapshotDifferences |= changes;
 	// Only the main thread can publish a new ready slot. An IRQ can consume
 	// it, so sample the slot before reading which bank is on screen.
 	const int ready = readyFrameSlot;
@@ -176,7 +181,8 @@ static void prepareBgBank(u32 changes) {
 		}
 		// Preserve the completed image, then decode in place. Neither the
 		// displayed bank nor the ready slot refers to the snapshot during copy.
-		seedBgBank(source, BG_SNAPSHOT_OFFSET, UINT32_MAX);
+		seedBgBank(source, BG_SNAPSHOT_OFFSET, snapshot);
+		bgSnapshotDifferences = changes;
 		const int oldIme = enterCriticalSection();
 		if (readyFrameSlot == ready) {
 			completedSlots[ready].descriptor.bgTileOffset = BG_SNAPSHOT_OFFSET;
@@ -251,6 +257,7 @@ void objTileBufferReset(void) {
 	bgBufferSwapCount = 0;
 	modeInitialized = false;
 	bgBankDifferences = UINT32_MAX;
+	bgSnapshotDifferences = UINT32_MAX;
 	previousFormat = 0;
 	objBuildGeneration = 1;
 	completedFrameGeneration = 1;
@@ -270,6 +277,7 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 	const u8 format = videoMode & 0xE0;
 	if (!modeInitialized || format != previousFormat) {
 		bgBankDifferences = UINT32_MAX;
+		bgSnapshotDifferences = UINT32_MAX;
 		if (modeInitialized) {
 			if ((format & 0xC0) == 0xC0) {
 				memset(DIRTYTILES + 0x200, 0, 0x400);
@@ -334,6 +342,7 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 
 void objTileBufferCompleteStateRestore(unsigned int videoMode) {
 	bgBankDifferences = UINT32_MAX;
+	bgSnapshotDifferences = UINT32_MAX;
 	previousFormat = videoMode & 0xE0;
 	modeInitialized = true;
 	objSnapshotEnabled = (previousFormat & 0xC0) == 0xC0;

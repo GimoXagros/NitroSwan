@@ -102,6 +102,37 @@ exercises IME 0 and 1. An additional local comparison with 08df636 across
 bytes and control writes on both targets. No change to the guest CPU,
 DMA allocation, HBlank trigger policy or save format.
 
+## Shared palette replay follow-up (2026-12-18)
+
+The full lists and raw base palettes stay in main RAM. Each of the three
+capture slots has a small DTCM header pointing at its own storage. Each
+event is one aligned 32-bit word; the IRQ keeps one future event in DTCM
+instead of looking up its line, index and color separately. ITCM holds
+the capture lookup tables. A new row never needs to read an earlier row
+to detect duplicates. A full list still permits updates to an existing
+key, but a rejected row cannot select a different interrupt schedule.
+
+| DS-mode host frames for 600 guest frames | 2000 | Special |
+| --- | ---: | ---: |
+| cede94e | 1575 | 2641 |
+| Fast headers and lookahead | 1560 | 2370 |
+| Plus single-word events | 1555 | 2313 |
+| Plus fast lookup tables and current-row coalescing | 1551 | 2238 |
+
+For 2000 the difference from the visually incomplete r13 baseline is now
+44 host frames (2.9%). A capture-only diagnostic needed 1521, but omitted
+the restored road effects. Neither disabling replay nor changing DMA or
+the IRQ schedule is part of the optimization. The 0x1400-byte DTCM data
+budget is unchanged; both local builds used 0x1354 bytes.
+
+On identical synthetic input in monochrome and color, two refreshes per
+mode per target matched cede94e across 528 full 1 KiB palette samples and
+264 control writes, with no DMA-register writes from raster processing.
+The linked road test also exercises sparse frame replacement, repeated
+refresh, capture capacity and the main-memory read budget of a two-event
+HBlank. Compare displayed road features, not pixel equality across
+different real-game runs; input sampling differs with execution cost.
+
 ## Not yet established
 
 The runner reached generation 2750 in 6,208 vs 6,435 host frames (2000)

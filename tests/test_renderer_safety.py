@@ -229,7 +229,8 @@ class RendererSafetyTests(unittest.TestCase):
         self.assertNotIn('gfxRebuildRendererState()', body)
         raster = (ROOT / 'source/PaletteRaster.c').read_text(encoding='utf-8')
         self.assertIn('mapColor(active->base[index])', raster)
-        self.assertIn('mapColor(event->color)', raster)
+        self.assertIn('const u16 color = event >> 16;', raster)
+        self.assertIn('BG_PALETTE[index] = mapColor(color);', raster)
 
     def test_trace_path_uses_selected_data_folder(self):
         files = (ROOT / 'source/FileHandling.c').read_text(encoding='utf-8')

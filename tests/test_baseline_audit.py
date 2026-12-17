@@ -41,8 +41,11 @@ class BaselineAuditTests(unittest.TestCase):
         source = (ROOT / "source/PaletteRaster.c").read_text(encoding="utf-8")
         self.assertNotIn("lineStart", source)
         self.assertIn("unsigned int cursor = replayCursor;", source)
-        self.assertIn("cursor < count && active->delta[cursor].line <= line", source)
-        self.assertIn("active->delta[cursor++]", source)
+        self.assertIn("if (cursor >= count)", source)
+        self.assertIn("while ((int)deltaLine(event) <= line)", source)
+        self.assertLess(source.index("if (++cursor == count) break;"),
+                        source.index("event = active->delta[cursor];"))
+        self.assertIn("nextEvent = event;", source)
         self.assertIn("replayCursor = cursor;", source)
 
     def test_obj_metrics_separate_seed_and_publication_clocks(self):

@@ -50,6 +50,87 @@ def dense(path):
     assert arm.read(0x05000082, 2) == 0x1400 + 84
 
 
+def full_list(path):
+    # A dropped adjacent row must not change a sparse frame's IRQ schedule.
+    arm = setup(path, 1, 0xE0)
+    line = arm.address('sphinx0') + arm.address('scanline')
+    for y in range(0, 32, 2):
+        arm.write(line, y)
+        for index in range(1, 65):
+            arm.write(arm.SCRATCH + 0x3000 + 2 * index, 0x300 + y, 2)
+            arm.call('paletteRasterCapturePaletteWrite', 0xFE00 + 2 * index)
+    # A duplicate in the last accepted row still updates at capacity.
+    arm.write(arm.SCRATCH + 0x3002, 0x567, 2)
+    arm.call('paletteRasterCapturePaletteWrite', 0xFE02)
+    arm.write(line, 31)
+    arm.write(arm.SCRATCH + 0x3002, 0x678, 2)
+    arm.call('paletteRasterCapturePaletteWrite', 0xFE02)
+    complete(arm)
+    assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 1024
+    assert arm.read(arm.address('paletteRasterDroppedFrame'), 2) == 1
+    arm.call('paletteRasterVBlank')
+    for target in range(25, 57, 2):
+        assert arm.read(0x04000004, 2) >> 8 == target
+        arm.call('paletteRasterVCountIrq')
+    assert arm.read(0x05000002, 2) == 0x1567
+
+
+def capture_reads(path):
+    # A repeated index on a new line must not scan previous entries.
+    arm = setup(path, 1, 0xE0)
+    line = arm.address('sphinx0') + arm.address('scanline')
+    reads = []
+    with path.open('rb') as stream:
+        sym = ELFFile(stream).get_section_by_name('.symtab').get_symbol_by_name('paletteStorage')[0]
+        start, size = sym['st_value'], sym['st_size']
+    arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, kind, addr, size, val, data:
+                    reads.append(addr), begin=start, end=start + size - 1)
+    for y in (10, 11, 12):
+        reads.clear()
+        arm.write(line, y)
+        arm.write(arm.SCRATCH + 0x3002, 0x700 + y, 2)
+        arm.call('paletteRasterCapturePaletteWrite', 0xFE02)
+    assert not reads, reads
+    complete(arm)
+    assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 3
+
+
+def sparse_rollover(path):
+    # While displaying A, finish B and C before VBlank, then start D.
+    # A's second row must survive; the next refresh must start C, not B/D.
+    arm = setup(path, 1, 0xE0)
+    line = arm.address('sphinx0') + arm.address('scanline')
+
+    def produce(tag):
+        arm.call('paletteRasterBeginFrame')
+        for y, idx, value in ((2, 1, 0xF010), (2, 1, 0xF020), (142, 127, 0xF030)):
+            arm.write(line, y)
+            arm.write(arm.SCRATCH + 0x3000 + 2 * idx, value + tag, 2)
+            arm.call('paletteRasterCapturePaletteWrite', 0xFE00 + 2 * idx)
+
+    produce(1)
+    complete(arm)
+    arm.call('paletteRasterVBlank')
+    assert arm.read(0x04000004, 2) >> 8 == 27
+    arm.call('paletteRasterVCountIrq')
+    assert arm.read(0x05000002, 2) == 0x1021
+    assert arm.read(0x04000004, 2) >> 8 == 167
+    for tag in (2, 3):
+        produce(tag)
+        complete(arm)
+    produce(4)
+    arm.call('paletteRasterVCountIrq')
+    assert arm.read(0x050000FE, 2) == 0x1031
+    for _ in range(2):
+        arm.call('paletteRasterVBlank')
+        assert arm.read(0x05000002, 2) == 0x1022
+        arm.call('paletteRasterVCountIrq')
+        assert arm.read(0x05000002, 2) == 0x1023
+        arm.call('paletteRasterVCountIrq')
+        assert arm.read(0x050000FE, 2) == 0x1033
+        assert arm.read(0x04000004, 2) & 0x30 == 0
+
+
 def mono(path):
     arm = setup(path, 0, 0)
     arm.call('initIOMap', 0)
@@ -149,9 +230,8 @@ def dense_irq(path):
             # The first HBlank precedes the first change. Nothing in the
             # triple-buffered event storage is needed on this empty row.
             reads = []
-            frames = arm.address('frames')
             empty = arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, kind, addr, size, val, data:
-                                    reads.append(addr), begin=frames, end=frames + 4095)
+                                    reads.append(addr), begin=0x02000000, end=0x023FFFFF)
             arm.call('paletteRasterHBlankIrq')
             arm.uc.hook_del(empty)
             assert not reads, reads
@@ -159,6 +239,12 @@ def dense_irq(path):
             arm.write(0x04000006, 103, 2)
             pcs = []
             shade_reads = []
+            event_reads = []
+            # Two due events and one lookahead: do not fetch the frame
+            # descriptor or decode individual fields from main RAM.
+            event_hook = arm.uc.hook_add(UC_HOOK_MEM_READ,
+                lambda uc, kind, addr, size, val, data: event_reads.append((addr, size)),
+                begin=0x02000000, end=0x023FFFFF)
             table = arm.address('MAPPED_BNW')
             # Resolve the eight guest shades at VBlank, not inside HBlank.
             read_hook = arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, kind, addr, size, val, data:
@@ -167,6 +253,8 @@ def dense_irq(path):
             arm.call('paletteRasterHBlankIrq')
             arm.uc.hook_del(hook)
             arm.uc.hook_del(read_hook)
+            arm.uc.hook_del(event_hook)
+            assert len(event_reads) <= 3, event_reads
             assert not shade_reads, shade_reads
             assert arm.read(0x05000008, 2) == shade
             assert arm.read(0x05000002, 2) == 0x607
@@ -183,7 +271,7 @@ def dense_irq(path):
 if __name__ == '__main__':
     if not __debug__:
         sys.exit('Assertions required')
-    for case in (mono, dense, port_masks, dense_irq, capture_bridge):
+    for case in (mono, dense, port_masks, dense_irq, capture_bridge, sparse_rollover, capture_reads, full_list):
         if len(sys.argv) == 2 or case.__name__ == sys.argv[2]:
             case(Path(sys.argv[1]))
             print('PASS', case.__name__)

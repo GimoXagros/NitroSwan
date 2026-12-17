@@ -16,15 +16,22 @@
 #define PALETTE_FRAME_COUNT 3
 #define RASTER_HOT ITCM_CODE __attribute__((target("arm")))
 
-typedef struct {
-	u8 line;
-	u8 index;
-	u16 color; // Raw guest RGB12; map at replay so paused host remaps stay valid.
-} PaletteDelta;
+// One aligned RAM access per change. Keep the raw guest color for paused
+// remaps. Bits 0..7: line, 8..15: index, 16..27: RGB12 or mono byte.
+typedef u32 PaletteDelta;
+
+static inline unsigned int deltaLine(PaletteDelta event) {
+	return event & 0xFF;
+}
 
 typedef struct {
 	u16 base[WS_BG_COLORS];
 	PaletteDelta delta[MAX_BG_PALETTE_DELTAS];
+} PaletteStorage;
+
+typedef struct {
+	u16 *base;
+	PaletteDelta *delta;
 	u16 count;
 	u16 dropped;
 	bool replayable;
@@ -32,16 +39,20 @@ typedef struct {
 	u8 monoPool[4];
 	u32 monoTouched;
 	bool adjacent;
+	u8 lastLine;
+	u16 rowBegin;
 } PaletteDeltaFrame;
 
-static PaletteDeltaFrame frames[PALETTE_FRAME_COUNT];
-static volatile int captureFrame;
+// Keep the three lists in main RAM; only their headers are hot on every IRQ.
+static PaletteStorage paletteStorage[PALETTE_FRAME_COUNT];
+static DTCM_DATA PaletteDeltaFrame frames[PALETTE_FRAME_COUNT];
+static DTCM_DATA volatile int captureFrame;
 static volatile int pendingFrame = -1;
 static volatile int readyFrame = -1;
 static DTCM_DATA volatile int activeFrame = -1;
 static DTCM_DATA volatile u16 replayCursor;
 static DTCM_DATA bool rasterEnabled;
-static DTCM_DATA u8 nextReplayLine;
+static DTCM_DATA PaletteDelta nextEvent;
 bool wsvVideoWriteCallbackEnabled;
 volatile u16 paletteRasterEventsFrame;
 volatile u16 paletteRasterEventsMaximum;
@@ -49,9 +60,9 @@ volatile u16 paletteRasterDroppedFrame;
 volatile u16 paletteRasterDroppedMaximum;
 volatile u16 paletteRasterVCountIrqsFrame;
 volatile u16 paletteRasterVCountIrqsMaximum;
-static u16 previousPalette[WS_BG_COLORS];
-static u16 previousBackdrop;
-static u16 lastDelta[WS_BG_COLORS];
+static ITCM_DATA u16 previousPalette[WS_BG_COLORS];
+static ITCM_DATA u16 previousBackdrop;
+static ITCM_DATA u16 lastDelta[WS_BG_COLORS];
 static DTCM_DATA u16 activeMonoShades[8];
 #ifdef WSC_VIDEO_TRACE
 static u16 traceLastVCountIrqs;
@@ -140,11 +151,16 @@ static void snapshotBase(PaletteDeltaFrame *frame) {
 }
 
 static void resetCaptureFrame(PaletteDeltaFrame *frame) {
+	PaletteStorage *slot = &paletteStorage[frame - frames];
+	frame->base = slot->base;
+	frame->delta = slot->delta;
 	frame->count = 0;
 	frame->dropped = 0;
 	frame->mono = !(sphinx0.videoMode & 0x80);
 	frame->monoTouched = 0;
 	frame->adjacent = false;
+	frame->lastLine = 0;
+	frame->rowBegin = 0;
 	frame->replayable = frame->mono || directColorPalette();
 }
 
@@ -156,22 +172,26 @@ static void setBaseColor(PaletteDeltaFrame *frame, unsigned int index, u16 rawCo
 
 static RASTER_HOT void appendDelta(PaletteDeltaFrame *frame, unsigned int line,
 		unsigned int index, u16 rawColor) {
-	const u16 color = rawColor & 0x0FFF;
-	// Validate the cached slot against this capture, including after a swap.
-	const unsigned int slot = lastDelta[index];
-	if (slot < frame->count && frame->delta[slot].line == line &&
-			frame->delta[slot].index == index) {
-		frame->delta[slot].color = color;
-		return;
+	const unsigned int key = line | (index << 8);
+	const PaletteDelta event = key | ((rawColor & 0x0FFFu) << 16);
+	// Only a change on this same row can supersede a previous value.
+	if (line == frame->lastLine) {
+		// Slots survive frame swaps. Validate the key before replacing one.
+		const unsigned int slot = lastDelta[index];
+		if (slot >= frame->rowBegin && slot < frame->count &&
+				(frame->delta[slot] & 0xFFFF) == key) {
+			frame->delta[slot] = event;
+			return;
+		}
 	}
 	if (frame->count < MAX_BG_PALETTE_DELTAS) {
-		if (frame->count) {
-			const u8 prev = frame->delta[frame->count - 1].line;
-			if (prev + 1u == line) frame->adjacent = true;
+		if (line != frame->lastLine) {
+			if (frame->count && frame->lastLine + 1u == line) frame->adjacent = true;
+			frame->lastLine = line;
+			frame->rowBegin = frame->count;
 		}
 		lastDelta[index] = frame->count;
-		frame->delta[frame->count++] =
-			(PaletteDelta){(u8)line, (u8)index, color};
+		frame->delta[frame->count++] = event;
 	}
 	else {
 		frame->dropped++;
@@ -382,8 +402,8 @@ void paletteRasterVBlank(void) {
 	// A VCOUNT match is edge-triggered: adjacent matches can leave the
 	// status bit high. Start HBlank service ahead of the first dense row.
 	stopReplayIrq();
-	nextReplayLine = active->delta[0].line;
-	SetYtrigger(DS_GAME_TOP + nextReplayLine - (active->adjacent ? 2 : 0));
+	nextEvent = active->delta[0];
+	SetYtrigger(DS_GAME_TOP + deltaLine(nextEvent) - (active->adjacent ? 2 : 0));
 	REG_DISPSTAT |= DISP_YTRIGGER_IRQ;
 	irqEnable(IRQ_VCOUNT);
 #endif
@@ -401,8 +421,8 @@ static inline __attribute__((always_inline)) void replayLine(bool hblank) {
 
 	// Keep the IRQ schedule unchanged. Empty HBlanks only need the next
 	// due row, without fetching the active descriptor and event from RAM.
-	int line = hblank ? (int)REG_VCOUNT + 1 - DS_GAME_TOP : nextReplayLine;
-	if (hblank && line < nextReplayLine) return;
+	const int line = hblank ? (int)REG_VCOUNT + 1 - DS_GAME_TOP : (int)deltaLine(nextEvent);
+	if (hblank && line < (int)deltaLine(nextEvent)) return;
 	PaletteDeltaFrame *active = &frames[frameIndex];
 	if (!active->replayable) {
 		stopReplayIrq();
@@ -426,16 +446,21 @@ static inline __attribute__((always_inline)) void replayLine(bool hblank) {
 	// HBlank follows the visible pixels. Consume all writes due for the
 	// following line, including any late batch after a delayed interrupt.
 	const bool mono = active->mono;
-	while (cursor < count && active->delta[cursor].line <= line) {
-		const PaletteDelta *event = &active->delta[cursor++];
-		if (mono) applyMonoByte(event->index, event->color);
-		else BG_PALETTE[event->index] = mapColor(event->color);
+	// Consume the lookahead once and keep the first future event for its IRQ.
+	PaletteDelta event = nextEvent;
+	while ((int)deltaLine(event) <= line) {
+		const u8 index = event >> 8;
+		const u16 color = event >> 16;
+		if (mono) applyMonoByte(index, color);
+		else BG_PALETTE[index] = mapColor(color);
+		if (++cursor == count) break;
+		event = active->delta[cursor];
 	}
 	replayCursor = cursor;
 	if (cursor == count) stopReplayIrq();
 	else {
-		nextReplayLine = active->delta[cursor].line;
-		if (!hblank) SetYtrigger(DS_GAME_TOP + nextReplayLine);
+		nextEvent = event;
+		if (!hblank) SetYtrigger(DS_GAME_TOP + deltaLine(event));
 	}
 #endif
 }

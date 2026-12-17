@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+from elftools.elf.elffile import ELFFile
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R12
 from validate_palette_mode_runtime import setup, complete
 
@@ -97,10 +99,81 @@ def port_masks(path):
     assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 32
 
 
+def itcm_range(path):
+    with path.open('rb') as stream:
+        itcm = ELFFile(stream).get_section_by_name('.itcm')
+        return itcm['sh_addr'], itcm['sh_addr'] + itcm['sh_size']
+
+
+def capture_bridge(path):
+    arm = setup(path, 1, 0xE0)
+    arm.write(arm.address('sphinx0') + arm.address('scanline'), 80)
+    arm.write(arm.SCRATCH + 0x3002, 0x4321, 2)
+    pcs = []
+    hook = arm.uc.hook_add(UC_HOOK_CODE, lambda uc, pc, size, data: pcs.append(pc))
+    arm.call('paletteRamWriteNotify', 0x0FE02000, 0x4321)
+    arm.uc.hook_del(hook)
+    assert arm.uc.reg_read(UC_ARM_REG_R0) == 0x0FE02000
+    assert arm.uc.reg_read(UC_ARM_REG_R1) == 0x4321
+    complete(arm)
+    assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 1
+    start, end = itcm_range(path)
+    assert all(start <= pc < end for pc in pcs), [hex(pc) for pc in pcs if not start <= pc < end][:3]
+
+
+def dense_irq(path):
+    # A section attribute on an inlined helper does not keep the IRQ in ITCM.
+    start, end = itcm_range(path)
+    for ime in (0, 1):
+        arm = setup(path, 0, 0)
+        arm.call('initIOMap', 0)
+        arm.stub('intEepromReset')
+        arm.call('ioReset')
+        spx = arm.address('sphinx0')
+        for y, value in enumerate((0x5674, 0x3201), 79):
+            arm.write(spx + arm.address('scanline'), y)
+            arm.uc.reg_write(UC_ARM_REG_R12, spx)
+            arm.call('wsvWrite16', value, 0x20)
+        complete(arm)
+        arm.write(0x04000208, ime)
+        arm.write(0x04000210, 0x10009)
+        arm.write(0x04000004, 8, 2)
+        writes = []
+        arm.uc.hook_add(UC_HOOK_MEM_WRITE, lambda uc, kind, addr, size, val, data:
+                        writes.append(addr), begin=0x040000B0, end=0x040000DF)
+        for shade in (0x604, 0x765):
+            arm.write(arm.address('MAPPED_BNW') + 8, shade, 2)
+            arm.call('paletteRasterVBlank')
+            arm.write(0x04000006, 102, 2)
+            arm.call('paletteRasterVCountIrq')
+            arm.write(0x04000006, 103, 2)
+            pcs = []
+            shade_reads = []
+            table = arm.address('MAPPED_BNW')
+            # Resolve the eight guest shades at VBlank, not inside HBlank.
+            read_hook = arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, kind, addr, size, val, data:
+                                        shade_reads.append(addr), begin=table, end=table + 31)
+            hook = arm.uc.hook_add(UC_HOOK_CODE, lambda uc, pc, size, data: pcs.append(pc))
+            arm.call('paletteRasterHBlankIrq')
+            arm.uc.hook_del(hook)
+            arm.uc.hook_del(read_hook)
+            assert not shade_reads, shade_reads
+            assert arm.read(0x05000008, 2) == shade
+            assert arm.read(0x05000002, 2) == 0x607
+            assert pcs and all(start <= pc < end for pc in pcs), hex(pcs[0])
+            arm.write(0x04000006, 104, 2)
+            arm.call('paletteRasterHBlankIrq')
+            assert arm.read(0x05000008, 2) == 0x601
+            assert arm.read(0x04000208) == ime
+            assert arm.read(0x04000210) == 0x10009
+            assert arm.read(0x04000004, 2) & 0x38 == 8
+            assert not writes, writes
+
+
 if __name__ == '__main__':
     if not __debug__:
         sys.exit('Assertions required')
-    for case in (mono, dense, port_masks):
+    for case in (mono, dense, port_masks, dense_irq, capture_bridge):
         if len(sys.argv) == 2 or case.__name__ == sys.argv[2]:
             case(Path(sys.argv[1]))
             print('PASS', case.__name__)

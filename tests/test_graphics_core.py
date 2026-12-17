@@ -39,7 +39,7 @@ class GraphicsCoreTests(unittest.TestCase):
     def test_backdrop_uses_palette_zero_without_indexing_palette_ram_zero(self):
         raster = (ROOT / "source" / "PaletteRaster.c").read_text(encoding="utf-8")
         self.assertIn("previousBackdrop = backdropRawColor(palette);", raster)
-        self.assertIn("appendDelta(line + 1, 0, backdrop);", raster)
+        self.assertIn("appendDelta(&frames[captureFrame], line + 1, 0, backdrop);", raster)
         self.assertIn("if (index == sphinx0.bgColor)", raster)
         self.assertIn(
             "for (unsigned int index = 1; index < WS_BG_COLORS; index++)", raster

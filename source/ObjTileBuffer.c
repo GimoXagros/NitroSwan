@@ -20,6 +20,9 @@
 #define BG_SNAPSHOT_OFFSET 0x10000
 #define COLOR_TILE_MARKERS 1024
 #define MONO_TILE_MARKERS 256
+// Each bit covers 32 packed/planar 4bpp tiles, or eight 2bpp markers
+// expanded into matching 512-byte blocks in the two BG halves.
+#define BG_BLOCK_BYTES (BG_BANK_BYTES / 32)
 #define OBJ_PALETTE_BYTES 0x200
 #define OAM_SNAPSHOT_BYTES 0x400
 
@@ -63,6 +66,7 @@ volatile u32 bgBufferSwapCount;
 
 static bool modeInitialized;
 static u8 previousFormat;
+static u32 bgBankDifferences;
 static volatile bool objSnapshotEnabled;
 static volatile bool rendererQuiesced = true;
 static u32 objBuildGeneration;
@@ -97,7 +101,7 @@ static u32 nextGeneration(u32 generation) {
 }
 
 static unsigned int captureDirtyMarkers(const u8 *dirty,
-	unsigned int markerCount, unsigned int cleanMask) {
+	unsigned int markerCount, unsigned int cleanMask, u32 *bgChanges) {
 	unsigned int count = 0;
 	const u32 cleanWord = cleanMask * 0x01010101U;
 	// Cart.s aligns DIRTYTILES to 16 bytes; both scan offsets and the stride
@@ -109,6 +113,10 @@ static unsigned int captureDirtyMarkers(const u8 *dirty,
 		if (markers == cleanWord) {
 			continue;
 		}
+		if (bgChanges) {
+			unsigned int block = markerCount == COLOR_TILE_MARKERS ? group / 8 : group / 2;
+			*bgChanges |= 1u << block;
+		}
 		for (unsigned int part = 0; part < 4; part++) {
 			if (((markers >> (part * 8)) & cleanMask) == 0) {
 				count++;
@@ -118,14 +126,33 @@ static unsigned int captureDirtyMarkers(const u8 *dirty,
 	return count;
 }
 
-static void seedBgBank(unsigned int sourceOffset, unsigned int destinationOffset) {
-	const void *source = (const u8 *)BG_GFX + BG_BASE_OFFSET + sourceOffset;
-	void *destination = (u8 *)BG_GFX + BG_BASE_OFFSET + destinationOffset;
+static void seedBgBank(unsigned int sourceOffset, unsigned int destinationOffset, u32 blocks) {
+	const u8 *source = (const u8 *)BG_GFX + BG_BASE_OFFSET + sourceOffset;
+	u8 *destination = (u8 *)BG_GFX + BG_BASE_OFFSET + destinationOffset;
 
 	// Keep the displayed character base immutable until VBlank. This is decoded
 	// tile storage, not a framebuffer, and uses otherwise unused main BG VRAM.
-	memcpy(destination, source, BG_BANK_BYTES);
-	bgBytesCopiedFrame += BG_BANK_BYTES;
+	if (blocks == UINT32_MAX) {
+		memcpy(destination, source, BG_BANK_BYTES);
+		bgBytesCopiedFrame += BG_BANK_BYTES;
+		return;
+	}
+	// The inactive bank lacks the previous decode, not the upcoming one.
+	while (blocks) {
+		const unsigned int block = __builtin_ctz(blocks);
+		if ((previousFormat & 0xC0) == 0xC0) {
+			const unsigned int offset = block * BG_BLOCK_BYTES;
+			memcpy(destination + offset, source + offset, BG_BLOCK_BYTES);
+		}
+		else {
+			unsigned int offset = block * (BG_BLOCK_BYTES / 2);
+			memcpy(destination + offset, source + offset, BG_BLOCK_BYTES / 2);
+			offset += BG_BANK_BYTES / 2;
+			memcpy(destination + offset, source + offset, BG_BLOCK_BYTES / 2);
+		}
+		bgBytesCopiedFrame += BG_BLOCK_BYTES;
+		blocks &= blocks - 1;
+	}
 }
 
 static bool bgDisplayed(unsigned int offset) {
@@ -133,9 +160,12 @@ static bool bgDisplayed(unsigned int offset) {
 	return (REG_BG0CNT & BG_TILE_BASE(15)) == BG_TILE_BASE((BG_BASE_OFFSET + offset) >> 14);
 }
 
-static void prepareBgBank(void) {
+static void prepareBgBank(u32 changes) {
 	const unsigned int source = wsvBgTileOffset;
 	const unsigned int next = source ^ BG_ALT_OFFSET;
+	const u32 previous = bgBankDifferences;
+	// An in-place decode or a display-only snapshot breaks the swap history.
+	bgBankDifferences = UINT32_MAX;
 	// Only the main thread can publish a new ready slot. An IRQ can consume
 	// it, so sample the slot before reading which bank is on screen.
 	const int ready = readyFrameSlot;
@@ -146,7 +176,7 @@ static void prepareBgBank(void) {
 		}
 		// Preserve the completed image, then decode in place. Neither the
 		// displayed bank nor the ready slot refers to the snapshot during copy.
-		seedBgBank(source, BG_SNAPSHOT_OFFSET);
+		seedBgBank(source, BG_SNAPSHOT_OFFSET, UINT32_MAX);
 		const int oldIme = enterCriticalSection();
 		if (readyFrameSlot == ready) {
 			completedSlots[ready].descriptor.bgTileOffset = BG_SNAPSHOT_OFFSET;
@@ -158,7 +188,8 @@ static void prepareBgBank(void) {
 		// VBlank consumed source during the copy. The old display bank is
 		// now free, and the snapshot must not replace the new active frame.
 	}
-	seedBgBank(source, next);
+	seedBgBank(source, next, previous);
+	bgBankDifferences = changes;
 	wsvBgTileOffset = next;
 	bgBufferSwapCount++;
 }
@@ -219,6 +250,7 @@ void objTileBufferReset(void) {
 	bgBytesCopiedMaximum = 0;
 	bgBufferSwapCount = 0;
 	modeInitialized = false;
+	bgBankDifferences = UINT32_MAX;
 	previousFormat = 0;
 	objBuildGeneration = 1;
 	completedFrameGeneration = 1;
@@ -237,6 +269,7 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 
 	const u8 format = videoMode & 0xE0;
 	if (!modeInitialized || format != previousFormat) {
+		bgBankDifferences = UINT32_MAX;
 		if (modeInitialized) {
 			if ((format & 0xC0) == 0xC0) {
 				memset(DIRTYTILES + 0x200, 0, 0x400);
@@ -256,13 +289,14 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 	const u8 *dirty = DIRTYTILES + (color4bpp ? 0x200 : 0x100);
 	const unsigned int markerCount = color4bpp
 		? COLOR_TILE_MARKERS : MONO_TILE_MARKERS;
-	const unsigned int bgDirty = captureDirtyMarkers(dirty, markerCount, cleanMask);
+	u32 changes = 0;
+	const unsigned int bgDirty = captureDirtyMarkers(dirty, markerCount, cleanMask, &changes);
 	bgDirtyMarkersFrame = bgDirty;
 	if (bgDirty > bgDirtyMarkersMaximum) {
 		bgDirtyMarkersMaximum = bgDirty;
 	}
 	if (bgDirty != 0) {
-		prepareBgBank();
+		prepareBgBank(changes);
 		if (bgBytesCopiedFrame > bgBytesCopiedMaximum) {
 			bgBytesCopiedMaximum = bgBytesCopiedFrame;
 		}
@@ -275,7 +309,7 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 	}
 	objSnapshotEnabled = true;
 
-	const unsigned int converted = captureDirtyMarkers(dirty, OBJ_TILE_COUNT, cleanMask);
+	const unsigned int converted = captureDirtyMarkers(dirty, OBJ_TILE_COUNT, cleanMask, NULL);
 	objTilesConvertedWSFrame = converted;
 	if (converted > objTilesConvertedMaximum) {
 		objTilesConvertedMaximum = converted;
@@ -299,6 +333,7 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 }
 
 void objTileBufferCompleteStateRestore(unsigned int videoMode) {
+	bgBankDifferences = UINT32_MAX;
 	previousFormat = videoMode & 0xE0;
 	modeInitialized = true;
 	objSnapshotEnabled = (previousFormat & 0xC0) == 0xC0;

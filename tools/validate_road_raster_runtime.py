@@ -146,6 +146,16 @@ def dense_irq(path):
             arm.call('paletteRasterVBlank')
             arm.write(0x04000006, 102, 2)
             arm.call('paletteRasterVCountIrq')
+            # The first HBlank precedes the first change. Nothing in the
+            # triple-buffered event storage is needed on this empty row.
+            reads = []
+            frames = arm.address('frames')
+            empty = arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, kind, addr, size, val, data:
+                                    reads.append(addr), begin=frames, end=frames + 4095)
+            arm.call('paletteRasterHBlankIrq')
+            arm.uc.hook_del(empty)
+            assert not reads, reads
+            assert arm.read(0x05000008, 2) == 0x600
             arm.write(0x04000006, 103, 2)
             pcs = []
             shade_reads = []

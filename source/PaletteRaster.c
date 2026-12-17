@@ -38,9 +38,10 @@ static PaletteDeltaFrame frames[PALETTE_FRAME_COUNT];
 static volatile int captureFrame;
 static volatile int pendingFrame = -1;
 static volatile int readyFrame = -1;
-static volatile int activeFrame = -1;
-static volatile u16 replayCursor;
-static bool rasterEnabled;
+static DTCM_DATA volatile int activeFrame = -1;
+static DTCM_DATA volatile u16 replayCursor;
+static DTCM_DATA bool rasterEnabled;
+static DTCM_DATA u8 nextReplayLine;
 bool wsvVideoWriteCallbackEnabled;
 volatile u16 paletteRasterEventsFrame;
 volatile u16 paletteRasterEventsMaximum;
@@ -51,7 +52,7 @@ volatile u16 paletteRasterVCountIrqsMaximum;
 static u16 previousPalette[WS_BG_COLORS];
 static u16 previousBackdrop;
 static u16 lastDelta[WS_BG_COLORS];
-static u16 activeMonoShades[8];
+static DTCM_DATA u16 activeMonoShades[8];
 #ifdef WSC_VIDEO_TRACE
 static u16 traceLastVCountIrqs;
 #endif
@@ -381,7 +382,8 @@ void paletteRasterVBlank(void) {
 	// A VCOUNT match is edge-triggered: adjacent matches can leave the
 	// status bit high. Start HBlank service ahead of the first dense row.
 	stopReplayIrq();
-	SetYtrigger(DS_GAME_TOP + active->delta[0].line - (active->adjacent ? 2 : 0));
+	nextReplayLine = active->delta[0].line;
+	SetYtrigger(DS_GAME_TOP + nextReplayLine - (active->adjacent ? 2 : 0));
 	REG_DISPSTAT |= DISP_YTRIGGER_IRQ;
 	irqEnable(IRQ_VCOUNT);
 #endif
@@ -397,6 +399,10 @@ static inline __attribute__((always_inline)) void replayLine(bool hblank) {
 		return;
 	}
 
+	// Keep the IRQ schedule unchanged. Empty HBlanks only need the next
+	// due row, without fetching the active descriptor and event from RAM.
+	int line = hblank ? (int)REG_VCOUNT + 1 - DS_GAME_TOP : nextReplayLine;
+	if (hblank && line < nextReplayLine) return;
 	PaletteDeltaFrame *active = &frames[frameIndex];
 	if (!active->replayable) {
 		stopReplayIrq();
@@ -419,7 +425,6 @@ static inline __attribute__((always_inline)) void replayLine(bool hblank) {
 	}
 	// HBlank follows the visible pixels. Consume all writes due for the
 	// following line, including any late batch after a delayed interrupt.
-	int line = hblank ? (int)REG_VCOUNT + 1 - DS_GAME_TOP : active->delta[cursor].line;
 	const bool mono = active->mono;
 	while (cursor < count && active->delta[cursor].line <= line) {
 		const PaletteDelta *event = &active->delta[cursor++];
@@ -428,7 +433,10 @@ static inline __attribute__((always_inline)) void replayLine(bool hblank) {
 	}
 	replayCursor = cursor;
 	if (cursor == count) stopReplayIrq();
-	else if (!hblank) SetYtrigger(DS_GAME_TOP + active->delta[cursor].line);
+	else {
+		nextReplayLine = active->delta[cursor].line;
+		if (!hblank) SetYtrigger(DS_GAME_TOP + nextReplayLine);
+	}
 #endif
 }
 

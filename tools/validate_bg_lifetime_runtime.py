@@ -12,6 +12,7 @@ from unicorn.arm_const import (
     UC_ARM_REG_SP,
 )
 from validate_character_motion_runtime import complete, invoke, packed_tile
+from validate_2bpp_runtime import pixels
 from validate_renderer_runtime import ArmImage
 
 BG = 0x06008000
@@ -113,6 +114,65 @@ def validate_sequence(path, mode, ime):
     assert a.read(IME) == ime
 
 
+def sparse_swaps(path, mode, ime):
+    a = setup(path)
+    a.stub("wsvUpdateIcons")
+    a.write(IME, ime)
+    a.write(a.address("sphinx0") + a.address("wsvVideoMode"), mode, 1)
+    four = mode >= 0xC0
+    count = 1024 if four else 256
+    mask = {0: 0x44, 0x80: 0x44, 0xC0: 0x20, 0xE0: 0x10}[mode]
+    dirty = a.address("DIRTYTILES") + (0x200 if four else 0x100)
+    raw = a.address("wsRAM") + (0x4000 if four else 0x2000)
+    expected = bytearray(b"\xa5" * BANK)
+    a.uc.mem_write(BG + BANK, bytes(expected))
+    writes = []
+    a.uc.hook_add(UC_HOOK_MEM_WRITE,
+                  lambda uc, op, addr, size, value, data: writes.append(addr),
+                  begin=0x04000000, end=0x04000FFF)
+    traffic = []
+    a.uc.hook_add(UC_HOOK_MEM_WRITE,
+                  lambda uc, op, addr, size, value, data: traffic.append(size),
+                  begin=BG, end=SPILL - 1)
+    # Different groups on consecutive frames: the *previous* changes must
+    # follow the swap, including across a clean frame and at both ends.
+    edge = 32 if four else 8
+    for n, groups in enumerate(((0,), (count-1,), (), (count//2-1,),
+                                (edge-1, edge, count-edge), (1,), (0,))):
+        active = display(a)
+        protected = bank(a, active)
+        a.uc.mem_write(dirty, bytes([mask]) * count)
+        for group in groups:
+            if mode == 0xC0:
+                data = bytes(255 if (n+1) & (1 << bit) else 0 for bit in range(4)) * 8
+            elif mode == 0xE0:
+                data = bytes([17 * (n+1)]) * 32
+            else:
+                data = bytes([1 + n * 13, 0x8F]) * 16
+            a.uc.mem_write(raw + 32 * group, data)
+            a.write(dirty + group, 0, 1)
+            if four:
+                expected[group * 32:group * 32 + 32] = bytes([17 * (n+1)]) * 32
+                continue
+            for base, opaque in ((0, True), (BANK // 2, False)):
+                off = base + group * 64
+                expected[off:off + 64] = pixels(data, opaque)
+        traffic.clear()
+        invoke(a, "newFrame")
+        assert bank(a, active) == protected
+        complete(a)
+        a.call("videoTileBufferVBlank")
+        assert bank(a, display(a)) == expected, n
+        assert a.read(IME) == ime
+        assert all(reg in (IME, CNT, CNT + 2) for reg in writes)
+        copied = a.read(a.address("bgBytesCopiedFrame"))
+        assert sum(traffic) == copied + (32 if four else 128) * len(groups)
+        if n == 1:  # First swap after in-place decode must seed both banks.
+            assert copied == BANK
+        if n in (3, 4, 6):
+            assert copied <= 1024, (mode, n, copied)
+
+
 def interrupt_copy(path):
     a = setup(path)
     packed_tile(a, 0x11)
@@ -170,5 +230,9 @@ if __name__ == "__main__":
         for initial_ime in (0, 1):
             validate_sequence(target, video_mode, initial_ime)
         print(f"PASS BG ownership mode {video_mode:#04x}")
+    for video_mode in (0, 0x80, 0xC0, 0xE0):
+        for initial_ime in (0, 1):
+            sparse_swaps(target, video_mode, initial_ime)
+        print(f"PASS sparse BG traffic and retained pixels {video_mode:#04x}")
     interrupt_copy(target)
     print("PASS VBlank during snapshot copy")

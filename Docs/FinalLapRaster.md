@@ -70,6 +70,38 @@ hot instruction addresses, the write bridge's r0/r1, IME, unrelated IE
 and DISPSTAT bits, and absence of writes to DMA0–3 registers. These are
 not measurements of physical HBlank deadlines, audio quality or FPS.
 
+## Shared renderer follow-up (2026-12-18)
+
+This path is selected by tile format and changed blocks, never a cartridge
+identifier. It applies to both 2bpp modes and both 4bpp layouts.
+
+After two decoder banks are synchronized, the next swap needs the blocks
+modified by the **previous** decode. A 32-bit mask records those differences.
+Each bit covers 1 KiB: two paired 512-byte ranges for 2bpp, one contiguous
+range for 4bpp. Clean frames retain the mask. Reset, restore, format changes
+and in-place decoding invalidate it. Display-only snapshots still copy a
+full bank. The IRQ schedule is unchanged; small replay fields live in DTCM
+so empty HBlanks can return before fetching the delta list.
+
+| DS-mode host frames for 600 guest frames | 2000 | Special |
+| --- | ---: | ---: |
+| 08df636 | 1619 | 2676 |
+| Shared BG block copies | 1593 | 2658 |
+| Plus empty-row fast path and DTCM | 1575 | 2641 |
+
+Two runs of the last build matched each other at all seven road checkpoints
+per title, with no counted capture drops. 2000 still costs 4.5% more than
+r13, which did not reproduce the road markings. Do not infer physical FPS.
+Separate DS-mode controls: Rockman & Forte cave traversal and One Piece
+combat with a cheat toggle (HP 68 to 17). These are scene checks only.
+
+The linked BG lifetime test measures actual writes as well as the byte
+counter, checks both BG halves against independent expected pixels, and
+exercises IME 0 and 1. An additional local comparison with 08df636 across
+64 synthetic steps per target matched displayed and working BG bytes, OBJ
+bytes and control writes on both targets. No change to the guest CPU,
+DMA allocation, HBlank trigger policy or save format.
+
 ## Not yet established
 
 The runner reached generation 2750 in 6,208 vs 6,435 host frames (2000)

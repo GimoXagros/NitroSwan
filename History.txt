@@ -1,6 +1,16 @@
 NitroSwan revision history
 -=-=-=-=-=-=-=-=-=-=-=-=-=-
 
+V0.7.7-custom.r14 - 2026-12-20 (GimoXagros custom build)
+	Restore road markings, kerbs and grass bands in Final Lap 2000 and
+	Final Lap Special through the shared renderer, without title checks.
+	Capture monochrome palette writes and replay consecutive background
+	changes via HBlank IRQs. Keep sparse VCOUNT replay and scroll/window DMA.
+	Pack and coalesce up to 1,024 changes per frame. Keep the time-critical
+	capture and replay code in ITCM and cache the active monochrome shades.
+	Track changed 1 KiB blocks separately for the background decoder banks
+	and display snapshot. Add linked ARM raster and VBlank regression tests.
+
 V0.7.7-custom.r13 - 2026-12-17 (GimoXagros custom build)
 	Keep displayed BG tiles intact across guest frames and VBlank during a copy.
 	Save and restore the ARM caller's r11 around cheat memory access. Respect

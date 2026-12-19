@@ -1,10 +1,10 @@
-NitroSwan Todo — v0.7.7-custom.r13 (2026-12-17)
+NitroSwan Todo — v0.7.7-custom.r14 (2026-12-20)
 
-r13: the user confirmed cheats and gameplay on the hardware test candidate.
-The final release rebuild has not been rechecked on hardware. The post-r13
-Final Lap raster candidate restores the missing road patterns in melonDS.
-Check line timing, frame pacing and audio on DS and DSi/DSpico before release.
+r14: the user confirmed graphics, speed and sound in Final Lap 2000 and
+Final Lap Special on hardware with BGSync-Test. Retain both as controls.
+The versioned DS rebuild was checked in melonDS, not retested on hardware.
 See Docs/FinalLapRaster.md for the test scope and remaining limitations.
+r13: the user confirmed cheats and gameplay on the hardware test candidate.
 
 Earlier result: user hardware verification confirms the reported character
 motion/trail, Rockman & Forte and background palette defects resolved.
@@ -36,7 +36,7 @@ Additional tracked limitations:
   P2 / Medium-high: Debug Step Frame ARM-to-C stack alignment (present since r8).
                     Keep separate from normal gameplay; avoid until corrected.
   Historical reports awaiting a current controlled reproduction:
-    Anode/Cathode battle gradients; Final Lap 2000/Special road palettes;
+    Anode/Cathode battle gradients;
     Hataraku Chocobo transitions; Cardcaptor Sakura and Mr. Driller timing;
     Final Fantasy, Makaimura, Evangelion and Romancing Sa-Ga sprite windows.
   Dicing Knight shadows/OBJ-FG priority remain a separate issue.

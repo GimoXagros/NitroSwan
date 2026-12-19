@@ -1,8 +1,31 @@
-# Road raster candidate (after r13)
+# Shared background renderer in v0.7.7-custom.r14
 
-The public r13 release does **not** contain this change. No ROM checks,
+The r13 release does **not** contain this change. No ROM checks,
 game-specific palette values, guest CPU timing changes or new DMA transfers
 are involved.
+
+## Release verification (2026-12-20)
+
+- **Hardware report:** the user confirmed graphics, speed and sound in
+  Final Lap 2000 and Final Lap Special with BGSync-Test at `d31d2f4`.
+  The four subsequent performance experiments were not adopted.
+- **Versioned r14 files:** the DS and DSi/DSpico rebuilds matched their
+  respective test images apart from the About version/date, header digests
+  and padding after compressed graphics. Neither rebuild was separately
+  tested on hardware.
+- **DS-mode melonDS:** the release DS binary matched the test build's seven
+  screen captures per game, including the grid and curves. The same 600
+  guest frames took 1,543 and 2,235 host frames respectively. No capture
+  overflow was recorded. These are workload counts, not hardware FPS.
+- **Local validation:** 79 Python tests, the host C DSpico cache test,
+  localization, both headers and banners, and both profiles' linked ARM
+  checks passed. The latter include renderer ABI, BG lifetime, DMA stop
+  and resume, palette replay, sprite motion, cheats, RTC and cartridge saves.
+  For toolchain details, source revision and checksums, see BUILD_INFO.txt
+  and SHA256SUMS.txt in the release.
+
+The sections below record individual development builds, not additional
+hardware tests. The last BG snapshot update supersedes earlier copy rules.
 
 ## Reproduction and diagnosis
 
@@ -164,11 +187,12 @@ profile matched the displayed, working and ready BG banks, OBJ data and
 control writes. Recorded BG copies went from 3,691,520 to 2,570,240 bytes
 per profile in that workload, not a 30% improvement in game speed.
 
-## Not yet established
+## Limits of the early comparison
 
 The runner reached generation 2750 in 6,208 vs 6,435 host frames (2000)
 and generation 1750 in 4,920 vs 5,347 (Special), r13 vs candidate. These
-include boot and menu inputs, not a hardware FPS benchmark. Check cost,
-audio, ROM switching and rendering on physical devices. The monochrome
+include boot and menu inputs, not a hardware FPS benchmark. The hardware
+report does not measure interrupt deadlines or cover every loader, ROM
+switch or save-state transition. The monochrome
 shade pool is sampled once per frame; independent mid-frame shade-pool,
 OBJ raster and mixed-mode effects are outside this fix.

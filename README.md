@@ -1,4 +1,4 @@
-# NitroSwan V0.7.7-custom.r13
+# NitroSwan V0.7.7-custom.r14
 
 <img align="right" width="220" src="./logo.png" alt="The WonderSwan logo" />
 
@@ -7,6 +7,20 @@ emulator for the Nintendo DS(i)/3DS. This custom release adds an optimized
 Nintendo 3DS DSpico/DSi profile, English/Japanese/Korean menus, multilingual
 filenames, per-game RAM cheats, and accuracy fixes based on the upstream 0.7.7
 core.
+
+## r14 공통 렌더러 개선
+
+- **Final Lap 2000**의 출발선과 도로 가장자리, **Final Lap Special**의 출발 격자와
+  적백색 연석, 잔디 무늬가 다시 보입니다. 게임별 예외 처리 없이 화면을 그리는
+  도중 바뀌는 흑백·컬러 배경 팔레트를 해당 줄에 반영합니다.
+- 같은 줄에서 같은 색을 여러 번 바꾸면 마지막 값만 기록합니다. 배경 타일은
+  각 버퍼가 마지막으로 동기화된 뒤 바뀐 영역만 복사합니다. 스크롤과 창 표시용
+  DMA 채널은 그대로 사용하며, 별도의 설정이나 세이브 변환은 필요 없습니다.
+
+사용자가 실기에서 두 게임 모두 그래픽·속도·사운드에 이상이 없음을 확인했습니다.
+실기 확인은 `BGSync-Test` 기준입니다. 버전 표시를 갱신한 최종 r14 DS 빌드는
+melonDS에서 두 게임의 출발 및 주행 장면을 다시 확인했습니다.
+[검증 결과와 남은 제한](Docs/FinalLapRaster.md)을 참고하세요.
 
 ## r13 배경 타일 및 치트 수정
 
@@ -19,8 +33,8 @@ core.
 - ROM 교체 시 이전 카트리지 저장 데이터가 남지 않도록 하고, 짧은 저장 파일을
   읽지 못했을 때 자동 저장으로 덮어쓰지 않도록 했습니다.
 
-사용자가 실기 시험판에서 치트 적용과 게임 진행을 확인했습니다. 최종 r13
-파일의 실기 재검사나 Final Lap 시리즈의 그래픽 수정은 이 결과에 포함되지 않습니다.
+사용자가 r13 실기 시험판에서 치트 적용과 게임 진행을 확인했습니다.
+Final Lap 시리즈의 도로 그래픽 수정은 r14부터 적용됩니다.
 
 > **r10 실기 확인:** 사용자가 One Piece/Digimon의 캐릭터 잔상·깨짐,
 > 록맨&포르테 및 배경 팔레트 문제가 해결되었음을 확인했습니다.
@@ -57,7 +71,7 @@ CPU/native timing 모델, 게임별 whitelist, 저장 형식은 변경하지 않
 
 ## 다운로드 및 프로젝트 안내
 
-- **최신 정식 배포:** [v0.7.7-custom.r13](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r13)
+- **최신 정식 배포:** [v0.7.7-custom.r14](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r14)
 - **현재 작업 목록:** [TODO](NitroSwan_todo.txt)
 - **개발·검증 절차:** [개발 가이드](Docs/DevelopmentGuide.md)
 - **브랜치·태그·릴리즈 정책 및 복구 SHA:** [저장소 정리 기록](Docs/RepositoryMaintenance-r10.md)
@@ -102,9 +116,9 @@ r11에는 11월 RTC 프로토콜·BCD 시각 변환 수정이 포함됩니다. [
 
 ### Which build should I use? / 빌드 선택
 
-- `NitroSwan-DSi-0.7.7-custom.r13.nds`: DSi 모드의 3DS+DSpico/Pico Loader 및
+- `NitroSwan-DSi-0.7.7-custom.r14.nds`: DSi 모드의 3DS+DSpico/Pico Loader 및
   DSi용 권장 빌드입니다. 호환성을 위해 주사율 변경은 항상 꺼집니다.
-- `NitroSwan-DS-0.7.7-custom.r13.nds`: DS/DS Lite 및 일반 DS-mode
+- `NitroSwan-DS-0.7.7-custom.r14.nds`: DS/DS Lite 및 일반 DS-mode
   플래시카트용 빌드입니다.
 
 ## How to use
@@ -230,19 +244,19 @@ Codes without an enabled flag are loaded disabled.
 
 BlocksDS and the pinned recursive submodules are required. Follow the
 [development guide](Docs/DevelopmentGuide.md) to clone this fork and initialize
-its dependencies; use tag `v0.7.7-custom.r13` to reproduce the published release.
+its dependencies; use tag `v0.7.7-custom.r14` to reproduce the published release.
 For the tested BlocksDS image, see the [CI configuration](.github/workflows/build.yaml) on the default branch.
 Run the regression suite first, then build:
 
 ```sh
 python3 tools/run_core_regressions.py
-make NAME=NitroSwan-DS-0.7.7-custom.r13
+make NAME=NitroSwan-DS-0.7.7-custom.r14
 ```
 
 The DSi/DSpico build is:
 
 ```sh
-make NAME=NitroSwan-DSi-0.7.7-custom.r13 DSPICO_3DS_BUILD=1 \
+make NAME=NitroSwan-DSi-0.7.7-custom.r14 DSPICO_3DS_BUILD=1 \
   SPECS="$BLOCKSDS/sys/crts/dsi_arm9.specs"
 ```
 

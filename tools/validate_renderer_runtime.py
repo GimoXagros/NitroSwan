@@ -254,6 +254,28 @@ def obj_palette_reference(path, mode):
             and bytes(arm.uc.mem_read(0x05000300, 256)) == b'\xAB' * 256}
 
 
+def menu_glyphs(path):
+    arm = ArmImage(path)
+    # Unicorn accepts byte stores to VRAM; ARM9 sub-BG tile uploads must not.
+    writes = []
+    arm.uc.hook_add(UC_HOOK_MEM_WRITE,
+                    lambda uc, op, addr, size, value, data: writes.append((addr, size)),
+                    begin=0x04000000, end=0x07FFFFFF)
+    arm.call('textResetGlyphCache')
+    ok = arm.call('textTileForCodepoint', ord('A')) == 0x141 and not writes
+    for index, char in enumerate('한あ'):
+        writes.clear()
+        tile = arm.call('textTileForCodepoint', ord(char))
+        start = 0x06200000 + (0x1A0 + index) * 32
+        covered = {addr + i for addr, size in writes for i in range(size)}
+        ok &= (tile == 0x1A0 + index and covered == set(range(start, start + 32))
+               and all(size in (2, 4) and addr % size == 0 for addr, size in writes)
+               and any(arm.uc.mem_read(start, 32)))
+        writes.clear()
+        ok &= arm.call('textTileForCodepoint', ord(char)) == tile and not writes
+    return {'case': 'menu-glyph-vram-width-bounds-and-cache', 'pass': ok}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('elf', type=Path)
@@ -265,6 +287,7 @@ def main():
     results.append(palette_ownership(args.elf))
     results += [lifecycle(args.elf, mode) for mode in (0, 0x80, 0xC0, 0xE0)]
     results.append(quiesced_input(args.elf))
+    results.append(menu_glyphs(args.elf))
     arm = ArmImage(args.elf)
     if 'videoTileBufferPublishPalette' in arm.symbols:
         results.append(host_color_refresh(args.elf))

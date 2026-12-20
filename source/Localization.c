@@ -28,6 +28,7 @@ static const LocalizedString strings[] = {
 	{"Controller", "コントローラー", "컨트롤러"},
 	{"Display", "画面", "화면"},
 	{"Machine", "本体", "기종"},
+	{"Machine:", "本体:", "기종:"},
 	{"Settings", "設定", "설정"},
 	{"Debug", "デバッグ", "디버그"},
 	{"Controller Settings", "コントローラー設定", "컨트롤러 설정"},

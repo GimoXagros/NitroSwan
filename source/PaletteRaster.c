@@ -53,6 +53,8 @@ static DTCM_DATA volatile int activeFrame = -1;
 static DTCM_DATA volatile u16 replayCursor;
 static DTCM_DATA bool rasterEnabled;
 static DTCM_DATA PaletteDelta nextEvent;
+// Display-only scratch. The three capture lists retain raw colors for remaps.
+static u32 denseEvents[MAX_BG_PALETTE_DELTAS] __attribute__((aligned(32)));
 bool wsvVideoWriteCallbackEnabled;
 volatile u16 paletteRasterEventsFrame;
 volatile u16 paletteRasterEventsMaximum;
@@ -403,6 +405,15 @@ void paletteRasterVBlank(void) {
 	// status bit high. Start HBlank service ahead of the first dense row.
 	stopReplayIrq();
 	nextEvent = active->delta[0];
+	if (active->adjacent && !active->mono) {
+		// A dense row may need dozens of writes in one HBlank. Resolve colors
+		// before scanout, including repeated frames after a gamma change.
+		for (unsigned int i = 0; i < active->count; i++) {
+			const u32 event = active->delta[i];
+			denseEvents[i] = (event & 0xFFFF) | ((u32)mapColor(event >> 16) << 16);
+		}
+		nextEvent = denseEvents[0];
+	}
 	SetYtrigger(DS_GAME_TOP + deltaLine(nextEvent) - (active->adjacent ? 2 : 0));
 	REG_DISPSTAT |= DISP_YTRIGGER_IRQ;
 	irqEnable(IRQ_VCOUNT);
@@ -448,13 +459,24 @@ static inline __attribute__((always_inline)) void replayLine(bool hblank) {
 	const bool mono = active->mono;
 	// Consume the lookahead once and keep the first future event for its IRQ.
 	PaletteDelta event = nextEvent;
-	while ((int)deltaLine(event) <= line) {
-		const u8 index = event >> 8;
-		const u16 color = event >> 16;
-		if (mono) applyMonoByte(index, color);
-		else BG_PALETTE[index] = mapColor(color);
-		if (++cursor == count) break;
-		event = active->delta[cursor];
+	if (hblank && !mono) {
+		const u32 *p = denseEvents + cursor;
+		const u32 *end = denseEvents + count;
+		while ((int)deltaLine(event) <= line) {
+			BG_PALETTE[(u8)(event >> 8)] = event >> 16;
+			if (++p == end) break;
+			event = *p;
+		}
+		cursor = p - denseEvents;
+	} else {
+		while ((int)deltaLine(event) <= line) {
+			const u8 index = event >> 8;
+			const u16 color = event >> 16;
+			if (mono) applyMonoByte(index, color);
+			else BG_PALETTE[index] = mapColor(color);
+			if (++cursor == count) break;
+			event = active->delta[cursor];
+		}
 	}
 	replayCursor = cursor;
 	if (cursor == count) stopReplayIrq();

@@ -31,23 +31,31 @@ def dense(path):
     arm.call('paletteRasterVCountIrq')
     assert arm.read(0x04000004, 2) & 0x30 == 0x10
     assert arm.read(0x05000082, 2) == 0x1041
+    # Dense replay must not fetch colors through the main-RAM LUT during HBlank.
+    lut = arm.address('MAPPED_RGB')
+    reads = []
+    hook = arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, op, addr, size, val, data:
+                           reads.append(addr), begin=lut, end=lut + 8191)
     for y in range(80, 96):
         arm.write(0x04000006, 24 + y, 2)
         arm.call('paletteRasterHBlankIrq')
         assert arm.read(0x05000082, 2) == 0x1400 + y
         assert arm.read(0x050000F0, 2) == 0x1200 + y + 120
+    arm.uc.hook_del(hook)
+    assert not reads, len(reads)
     assert arm.read(0x04000004, 2) & 0x30 == 0
     # A repeated host refresh must restart, not resume the previous cursor.
+    arm.write(lut + 2 * (0x400 + 84), 0x4567, 2)
     arm.call('paletteRasterVBlank')
     arm.call('paletteRasterVCountIrq')
     arm.write(0x04000006, 24 + 84, 2)
     arm.call('paletteRasterHBlankIrq')
-    assert arm.read(0x05000082, 2) == 0x1400 + 84
+    assert arm.read(0x05000082, 2) == 0x4567
     arm.call('paletteRasterPrepareStateRestore')
     assert arm.read(0x04000004, 2) & 0x30 == 0
     arm.write(0x04000006, 24 + 85, 2)
     arm.call('paletteRasterHBlankIrq')
-    assert arm.read(0x05000082, 2) == 0x1400 + 84
+    assert arm.read(0x05000082, 2) == 0x4567
 
 
 def full_list(path):

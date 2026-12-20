@@ -76,6 +76,16 @@ LIBDIRS		:= $(BLOCKSDS)/libs/maxmod \
 # Build artifacts
 # ---------------
 
+ifeq ($(RASTER_COMPAT),1)
+DEFINES		+= -DV30MZ_RASTER_COMPAT
+override NAME	:= $(NAME)-raster
+ifeq ($(RASTER_STREAM_SYNC),1)
+DEFINES		+= -DRASTER_STREAM_SYNC
+override NAME	:= $(NAME)-sync
+endif
+else ifeq ($(RASTER_STREAM_SYNC),1)
+$(error RASTER_STREAM_SYNC requires RASTER_COMPAT=1)
+endif
 BUILDDIR	:= build/$(NAME)
 ELF		:= build/$(NAME).elf
 DUMP		:= build/$(NAME).dump

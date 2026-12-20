@@ -64,6 +64,10 @@ void myVblank(void) {
 	rendererTraceHostVBlankBegin();
 #endif
 	vBlankOverflow = true;
+#ifdef RASTER_STREAM_SYNC
+	// Service the stream in blanking, before arming dense HBlank palette replay.
+	mmStreamUpdate();
+#endif
 	// Menus must remain responsive before the first ROM/frame and during reset.
 	// Input sampling is independent of renderer publication/quiescence.
 	scanKeys();
@@ -353,19 +357,10 @@ static void setupStream(void) {
 	myStream.callback		= soundRender;				// set callback function
 	myStream.format			= MM_STREAM_16BIT_STEREO;	// format = stereo 16-bit
 	myStream.timer			= MM_TIMER0;				// use hardware timer 0
-	myStream.manual			= false;					// use manual filling
+#ifdef RASTER_STREAM_SYNC
+	myStream.manual			= true;
+#else
+	myStream.manual			= false;
+#endif
 	mmStreamOpen(&myStream);
-
-	//----------------------------------------------------------------
-	// when using 'automatic' filling, your callback will be triggered
-	// every time half of the wave buffer is processed.
-	//
-	// so: 
-	// 25000 (rate)
-	// ----- = ~21 Hz for a full pass, and ~42hz for half pass
-	// 1200  (length)
-	//----------------------------------------------------------------
-	// with 'manual' filling, you must call mmStreamUpdate
-	// periodically (and often enough to avoid buffer underruns)
-	//----------------------------------------------------------------
 }

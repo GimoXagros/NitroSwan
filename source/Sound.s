@@ -112,6 +112,11 @@ soundRender:				;@ r0=length, r1=destination
 	;@ ring. Relax that limit near full so normal playback remains 1:1.
 	mov r2,r3,lsr#3
 	add r2,r2,#SOUND_BUFFER_SIZE/16
+	;@ Between the low and high watermarks, use a gentler 1/8 slope
+	;@ before the 1/2 catch-up. Both curves meet at 512 usable frames.
+	cmp r3,#SOUND_BUFFER_SIZE/8
+	movhi r2,r3,lsr#2
+	addhi r2,r2,#96
 	cmp r3,r2
 	bls pcmRateReady
 	sub r3,r3,#SOUND_BUFFER_SIZE/8

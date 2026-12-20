@@ -58,6 +58,17 @@ def check(path):
         reader += rates[-1]
     assert max(rates) - min(rates) <= 5, rates
     assert 320 <= writer - reader <= 400
+    # Bursts above half speed should not cross directly into the aggressive
+    # near-full correction. Allow < 5% variation of the 320-frame request.
+    writer, reader = 704, 0
+    rates = []
+    for supply in (144, 240)*32:
+        writer += supply
+        render(reader, writer - reader, 320)
+        reader = arm.read(arm.address("pcmReadPtr"))
+        rates.append(len(set(reads)))
+    assert max(rates[32:]) - min(rates[32:]) < 16, rates[-4:]
+    assert 450 < writer - reader < 750
     render(0, 1344, 320)
     assert reads == list(range(320))
     # Unwrap an overrun and discard only the oldest overwritten words.

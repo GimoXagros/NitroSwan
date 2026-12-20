@@ -10,6 +10,7 @@ extern "C" {
 void objTileBufferReset(void);
 void objTileBufferQuiesce(void);
 void objTileBufferBeginFrame(unsigned int videoMode);
+void objTileBufferRefreshPending(unsigned int line);
 void objTileBufferCompleteStateRestore(unsigned int videoMode);
 void videoTileBufferFrameComplete(const void *completedOam);
 void videoTileBufferFrameCommit(void);

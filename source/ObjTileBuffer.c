@@ -340,6 +340,44 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 	objBufferSwapCount++;
 }
 
+// Packed graphics uploads may continue past line zero. Only patch the private
+// build bank, and never reinterpret a tile already used earlier this frame.
+void objTileBufferRefreshPending(unsigned int line) {
+	if (previousFormat != 0xE0 || (sphinx0.videoMode & 0xE0) != 0xE0
+			|| !objTilesConvertedWSFrame || !sphinx0.latchedSprCnt) {
+		return;
+	}
+	const unsigned int count = sphinx0.latchedSprCnt > 128 ? 128 : sphinx0.latchedSprCnt;
+	u32 seen[OBJ_TILE_COUNT / 32] = {0};
+	for (unsigned int i = 0; i < count; i++) {
+		const u8 *sprite = &sphinx0.spriteRAM[i * 4];
+		const unsigned int y = sprite[2];
+		if (y < line || y > 248) {
+			const unsigned int tile = sprite[0] | ((sprite[1] & 1) << 8);
+			seen[tile / 32] |= 1u << (tile % 32);
+		}
+	}
+	const unsigned int bank = wsvObjTileOffset;
+	for (unsigned int i = 0; i < count; i++) {
+		const u8 *sprite = &sphinx0.spriteRAM[i * 4];
+		const unsigned int tile = sprite[0] | ((sprite[1] & 1) << 8);
+		const u32 bit = 1u << (tile % 32);
+		if (sprite[2] >= 144 || (seen[tile / 32] & bit) || (DIRTYTILES[0x200 + tile] & 0x10)) {
+			continue;
+		}
+		seen[tile / 32] |= bit;
+		// Keep the dirty marker for the independent BG and next line-zero decode.
+		const u8 *src = wsRAM + 0x4000 + tile * OBJ_TILE_BYTES;
+		u8 *dst = wsvObjTileSnapshots + (bank + tile) * OBJ_TILE_BYTES;
+		for (unsigned int j = 0; j < OBJ_TILE_BYTES; j += 4) {
+			u32 word;
+			memcpy(&word, src + j, sizeof(word));
+			word = ((word & 0x0F0F0F0F) << 4) | ((word & 0xF0F0F0F0) >> 4);
+			memcpy(dst + j, &word, sizeof(word));
+		}
+	}
+}
+
 void objTileBufferCompleteStateRestore(unsigned int videoMode) {
 	bgBankDifferences = UINT32_MAX;
 	bgSnapshotDifferences = UINT32_MAX;

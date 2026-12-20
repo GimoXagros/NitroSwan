@@ -229,6 +229,37 @@ def restored_oam_survives_resume(path, start_line):
     }
 
 
+def early_packed_upload(path):
+    """A tile uploaded during scanout must not tear a later sprite or change an early one."""
+    arm = ArmImage(path)
+    arm.call('objTileBufferReset')
+    spx, ram = arm.address('sphinx0'), arm.address('wsRAM')
+    invoke(arm, 'wsVideoInit', ram)
+    for symbol in ('wsvUpdateIcons', 'soundUpdate', 'setInterruptPins'):
+        arm.stub(symbol)
+    arm.write(spx + arm.address('wsvVideoMode'), 0xE0, 1)
+    arm.write(spx + arm.address('wsvLatchedSprCnt'), 5, 1)
+    # Index 1 is reused above and below the checkpoint; 2 wraps across line 0.
+    for i, (tile, y) in enumerate(((0, 48), (1, 50), (2, 64), (1, 8), (2, 253))):
+        arm.write(spx + arm.address('wsvSpriteRAM') + i * 4, 0x20002000 | y << 16 | tile)
+    arm.uc.mem_write(ram + 0x4000, b'\x11' * 128)
+    invoke(arm, 'newFrame')
+    arm.uc.mem_write(ram + 0x4000, b'\x23' * 128)
+    markers = arm.address('DIRTYTILES') + 0x200
+    arm.write(markers, 0)
+    arm.write(spx + arm.address('nextLineChange'), 143)
+    arm.write(spx + arm.address('scanline'), 0)
+    for _ in range(48):
+        invoke(arm, 'wsvDoScanline')
+    complete(arm)
+    arm.call('videoTileBufferVBlank')
+    obj = bytes(arm.uc.mem_read(0x06400000, 128))
+    return {'case': 'packed-upload-before-first-sprite-use',
+            'tile_heads': list(obj[::32]),
+            'pass': obj == b'\x32' * 32 + b'\x11' * 96 and arm.read(markers) == 0
+                    and arm.read(spx + arm.address('scanline')) == 48}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('elf', type=Path)
@@ -241,6 +272,7 @@ def main():
                 for before, after in ((0, 0xC0), (0xC0, 0xE0), (0xE0, 0x80))]
     results += [restored_oam_survives_resume(args.elf, line) for line in (141, 143)]
     results.append(bg_active_lifetime(args.elf))
+    results.append(early_packed_upload(args.elf))
     print(json.dumps({'elf': str(args.elf),
                       'sha256': hashlib.sha256(args.elf.read_bytes()).hexdigest(),
                       'results': results}, indent=2))

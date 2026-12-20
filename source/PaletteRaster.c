@@ -54,7 +54,8 @@ static DTCM_DATA volatile u16 replayCursor;
 static DTCM_DATA bool rasterEnabled;
 static DTCM_DATA PaletteDelta nextEvent;
 // Display-only scratch. The three capture lists retain raw colors for remaps.
-static u32 denseEvents[MAX_BG_PALETTE_DELTAS] __attribute__((aligned(32)));
+// High byte: line. Next byte: BG byte offset. Low half: mapped color.
+static u32 denseEvents[MAX_BG_PALETTE_DELTAS + 1] __attribute__((aligned(32)));
 bool wsvVideoWriteCallbackEnabled;
 volatile u16 paletteRasterEventsFrame;
 volatile u16 paletteRasterEventsMaximum;
@@ -410,9 +411,10 @@ void paletteRasterVBlank(void) {
 		// before scanout, including repeated frames after a gamma change.
 		for (unsigned int i = 0; i < active->count; i++) {
 			const u32 event = active->delta[i];
-			denseEvents[i] = (event & 0xFFFF) | ((u32)mapColor(event >> 16) << 16);
+			denseEvents[i] = (event << 24) | ((event & 0x7F00) << 9) | mapColor(event >> 16);
 		}
-		nextEvent = denseEvents[0];
+		// No line limit can exceed this guard, even for a completely full list.
+		denseEvents[active->count] = 0xFFFFFFFFu;
 	}
 	SetYtrigger(DS_GAME_TOP + deltaLine(nextEvent) - (active->adjacent ? 2 : 0));
 	REG_DISPSTAT |= DISP_YTRIGGER_IRQ;
@@ -432,7 +434,15 @@ static inline __attribute__((always_inline)) void replayLine(bool hblank) {
 
 	// Keep the IRQ schedule unchanged. Empty HBlanks only need the next
 	// due row, without fetching the active descriptor and event from RAM.
-	const int line = hblank ? (int)REG_VCOUNT + 1 - DS_GAME_TOP : (int)deltaLine(nextEvent);
+	// A delayed IRQ may already be in the visible part of the next row.
+	// Only advance VCOUNT when the display is actually in HBlank.
+	int line = (int)deltaLine(nextEvent);
+	if (hblank) {
+		// Sample DISPSTAT and VCOUNT together, never across a line boundary.
+		const u32 display = *(vu32 *)0x04000004;
+		line = (int)(display >> 16) - DS_GAME_TOP;
+		if (display & DISP_IN_HBLANK) line++;
+	}
 	if (hblank && line < (int)deltaLine(nextEvent)) return;
 	PaletteDeltaFrame *active = &frames[frameIndex];
 	if (!active->replayable) {
@@ -454,19 +464,19 @@ static inline __attribute__((always_inline)) void replayLine(bool hblank) {
 		}
 		return;
 	}
-	// HBlank follows the visible pixels. Consume all writes due for the
-	// following line, including any late batch after a delayed interrupt.
+	// Catch up any late batches, but leave future rows in the list.
 	const bool mono = active->mono;
 	// Consume the lookahead once and keep the first future event for its IRQ.
 	PaletteDelta event = nextEvent;
 	if (hblank && !mono) {
 		const u32 *p = denseEvents + cursor;
-		const u32 *end = denseEvents + count;
-		while ((int)deltaLine(event) <= line) {
-			BG_PALETTE[(u8)(event >> 8)] = event >> 16;
-			if (++p == end) break;
-			event = *p;
+		const u32 limit = ((u32)line + 1) << 24;
+		u32 packed = *p;
+		while (packed < limit) {
+			BG_PALETTE[(packed >> 17) & 0x7F] = (u16)packed;
+			packed = *++p;
 		}
+		event = packed >> 24; // The early-out only needs the next line.
 		cursor = p - denseEvents;
 	} else {
 		while ((int)deltaLine(event) <= line) {

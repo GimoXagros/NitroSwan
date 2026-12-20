@@ -31,6 +31,27 @@ def dense(path):
     arm.call('paletteRasterVCountIrq')
     assert arm.read(0x04000004, 2) & 0x30 == 0x10
     assert arm.read(0x05000082, 2) == 0x1041
+    # A pending HBlank IRQ can arrive after VCOUNT has advanced into
+    # visible drawing. Do not apply the following row's colors early.
+    arm.write(0x04000006, 24 + 80, 2)
+    samples = []
+    sample_hook = arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, op, addr, size, val, data:
+                                 samples.append((addr, size)), begin=0x04000004, end=0x04000007)
+    arm.call('paletteRasterHBlankIrq')
+    arm.uc.hook_del(sample_hook)
+    # Two separate reads can straddle the HBlank -> drawing boundary.
+    assert samples == [(0x04000004, 4)], samples
+    assert arm.read(0x05000082, 2) == 0x1041
+    # Still outside HBlank: recover a missed row, but not the one after it.
+    arm.write(0x04000006, 24 + 81, 2)
+    arm.call('paletteRasterHBlankIrq')
+    assert arm.read(0x05000082, 2) == 0x1450
+    assert arm.read(0x050000F0, 2) == 0x12C8
+    # Restart to exercise all 896 writes on time, with no main-RAM LUT reads.
+    arm.call('paletteRasterVBlank')
+    arm.write(0x04000006, 24 + 79, 2)
+    arm.call('paletteRasterVCountIrq')
+    arm.write(0x04000004, arm.read(0x04000004, 2) | 2, 2)  # in HBlank
     # Dense replay must not fetch colors through the main-RAM LUT during HBlank.
     lut = arm.address('MAPPED_RGB')
     reads = []
@@ -41,6 +62,13 @@ def dense(path):
         arm.call('paletteRasterHBlankIrq')
         assert arm.read(0x05000082, 2) == 0x1400 + y
         assert arm.read(0x050000F0, 2) == 0x1200 + y + 120
+        if y == 84:
+            # Next visible line, still conserving the same palette.
+            arm.write(0x04000004, arm.read(0x04000004, 2) & ~2, 2)
+            arm.write(0x04000006, 24 + y + 1, 2)
+            arm.call('paletteRasterHBlankIrq')
+            assert arm.read(0x05000082, 2) == 0x1400 + y
+            arm.write(0x04000004, arm.read(0x04000004, 2) | 2, 2)
     arm.uc.hook_del(hook)
     assert not reads, len(reads)
     assert arm.read(0x04000004, 2) & 0x30 == 0
@@ -56,6 +84,32 @@ def dense(path):
     arm.write(0x04000006, 24 + 85, 2)
     arm.call('paletteRasterHBlankIrq')
     assert arm.read(0x05000082, 2) == 0x4567
+
+
+def dense_capacity(path):
+    # Exercise the last legal color and the end guard on the last visible line.
+    arm = setup(path, 1, 0xE0)
+    line = arm.address('sphinx0') + arm.address('scanline')
+    for y in range(127, 143):
+        arm.write(line, y)
+        for i in range(64, 128):
+            arm.write(arm.SCRATCH + 0x3000 + 2 * i, 0x400 + y + i, 2)
+            arm.call('paletteRasterCapturePaletteWrite', 0xFE00 + 2 * i)
+    complete(arm)
+    assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 1024
+    arm.call('paletteRasterVBlank')
+    arm.write(0x04000006, 24 + 126, 2)
+    arm.call('paletteRasterVCountIrq')
+    arm.write(0x04000004, arm.read(0x04000004, 2) | 2, 2)
+    writes = []
+    arm.uc.hook_add(UC_HOOK_MEM_WRITE, lambda uc, op, addr, size, val, data:
+                    writes.append((addr, size, val)), begin=0x05000000, end=0x050003FF)
+    for y in range(127, 143):
+        arm.write(0x04000006, 24 + y, 2)
+        arm.call('paletteRasterHBlankIrq')
+    assert writes == [(0x05000000 + 2 * i, 2, 0x1400 + y + i)
+                      for y in range(127, 143) for i in range(64, 128)]
+    assert arm.read(0x04000004, 2) & 0x30 == 0
 
 
 def full_list(path):
@@ -235,6 +289,7 @@ def dense_irq(path):
             arm.call('paletteRasterVBlank')
             arm.write(0x04000006, 102, 2)
             arm.call('paletteRasterVCountIrq')
+            arm.write(0x04000004, arm.read(0x04000004, 2) | 2, 2)  # in HBlank
             # The first HBlank precedes the first change. Nothing in the
             # triple-buffered event storage is needed on this empty row.
             reads = []
@@ -279,7 +334,8 @@ def dense_irq(path):
 if __name__ == '__main__':
     if not __debug__:
         sys.exit('Assertions required')
-    for case in (mono, dense, port_masks, dense_irq, capture_bridge, sparse_rollover, capture_reads, full_list):
+    for case in (mono, dense, port_masks, dense_irq, capture_bridge, sparse_rollover,
+                 capture_reads, full_list, dense_capacity):
         if len(sys.argv) == 2 or case.__name__ == sys.argv[2]:
             case(Path(sys.argv[1]))
             print('PASS', case.__name__)

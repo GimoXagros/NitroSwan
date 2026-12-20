@@ -174,7 +174,9 @@ class GraphicsCoreTests(unittest.TestCase):
         self.assertIn("nextEvent = active->delta[0];", raster)
         self.assertIn("SetYtrigger(DS_GAME_TOP + deltaLine(nextEvent) - (active->adjacent ? 2 : 0));", raster)
         self.assertIn("irqSet(IRQ_HBLANK, paletteRasterHBlankIrq);", main)
-        self.assertIn("REG_VCOUNT + 1 - DS_GAME_TOP", raster)
+        self.assertIn("const u32 display = *(vu32 *)0x04000004;", raster)
+        self.assertIn("line = (int)(display >> 16) - DS_GAME_TOP;", raster)
+        self.assertIn("if (display & DISP_IN_HBLANK) line++;", raster)
         self.assertIn("BG_PALETTE[index] = mapColor(active->base[index]);", raster)
         vblank = main[main.index("void myVblank(void)") : main.index("int main(")]
         self.assertLess(vblank.index("videoTileBufferVBlank();"), vblank.index("vblIrqHandler(completedOam);"))

@@ -24,6 +24,11 @@ OBJECTS = {
     },
     "Memory.s.o": {
         "cpuWriteWordUnaligned": ("push\t{r2, lr}", "pop\t{r2, lr}"),
+        "dmaWriteMem20W": (
+            "push\t{r0, r1, r2, lr}",
+            r"bl\s+.*<paletteRasterCapturePaletteWord>",
+            "pop\t{r0, r1, r2, pc}",
+        ),
         "paletteRamWriteNotify": (
             "push\t{r0, r1, r2, lr}",
             "pop\t{r0, r1, r2, pc}",
@@ -91,6 +96,7 @@ def main() -> int:
         "frame-complete": (9, 1, 1, 7, 2),
         "new-frame": (9, 1, 2),
         "palette-byte-write": (9, 1, 4),
+        "palette-aligned-word-write": (9, 1, 4),
         "palette-unaligned-word-write": (9, 1, 2, 4),
         "video-byte-register-write": (9, 1, 6),
         "video-word-register-write": (9, 1, 4, 6),

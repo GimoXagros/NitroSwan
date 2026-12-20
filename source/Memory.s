@@ -363,7 +363,17 @@ monoRamWriteGuardW:
 	strh r1,[r2,r3]
 	add r3,r2,#0x10000			;@ Size of wsRAM, ptr to DIRTYTILES.
 	strb r0,[r3,r0,lsr#17]
-	b paletteRamWriteNotify
+	;@ r1 still holds the complete word. Keep RAM/dirty writes unconditional.
+	cmp r0,#0x0FE00000
+	bxcc lr
+	ldr r2,=wsvVideoWriteCallbackEnabled
+	ldrb r2,[r2]
+	cmp r2,#0
+	bxeq lr
+	stmfd sp!,{r0-r2,lr}
+	mov r0,r0,lsr#12
+	bl paletteRasterCapturePaletteWord
+	ldmfd sp!,{r0-r2,pc}
 
 ;@----------------------------------------------------------------------------
 paletteRamWriteNotify:		;@ r0/r1 must be preserved for cpuWriteMem20 callers.

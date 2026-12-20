@@ -5,7 +5,9 @@ from pathlib import Path
 
 from elftools.elf.elffile import ELFFile
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
-from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R12
+from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R8, UC_ARM_REG_R9,
+                               UC_ARM_REG_R10, UC_ARM_REG_R11, UC_ARM_REG_R12,
+                               UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP)
 from validate_palette_mode_runtime import setup, complete
 
 
@@ -24,7 +26,12 @@ def dense(path):
     count = arm.read(arm.address('paletteRasterEventsFrame'), 2)
     dropped = arm.read(arm.address('paletteRasterDroppedFrame'), 2)
     assert (count, dropped) == (896, 0), (count, dropped)
+    lut = arm.address('MAPPED_RGB')
+    reads = []
+    hook = arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, op, addr, size, val, data:
+                           reads.append(addr), begin=lut, end=lut + 8191)
     arm.call('paletteRasterVBlank')
+    assert len(reads) == 128 + 896, len(reads)
     assert arm.read(0x04000004, 2) >> 8 == 24 + 79
     # Consecutive VCOUNT matches do not produce another rising edge.
     arm.write(0x04000006, 24 + 79, 2)
@@ -53,10 +60,7 @@ def dense(path):
     arm.call('paletteRasterVCountIrq')
     arm.write(0x04000004, arm.read(0x04000004, 2) | 2, 2)  # in HBlank
     # Dense replay must not fetch colors through the main-RAM LUT during HBlank.
-    lut = arm.address('MAPPED_RGB')
-    reads = []
-    hook = arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, op, addr, size, val, data:
-                           reads.append(addr), begin=lut, end=lut + 8191)
+    reads.clear()
     for y in range(80, 96):
         arm.write(0x04000006, 24 + y, 2)
         arm.call('paletteRasterHBlankIrq')
@@ -69,10 +73,24 @@ def dense(path):
             arm.call('paletteRasterHBlankIrq')
             assert arm.read(0x05000082, 2) == 0x1400 + y
             arm.write(0x04000004, arm.read(0x04000004, 2) | 2, 2)
-    arm.uc.hook_del(hook)
     assert not reads, len(reads)
     assert arm.read(0x04000004, 2) & 0x30 == 0
+    # Repeated scanout reloads the base, not the 896 already mapped deltas.
+    arm.call('paletteRasterVBlank')
+    arm.uc.hook_del(hook)
+    assert len(reads) == 128, len(reads)
     # A repeated host refresh must restart, not resume the previous cursor.
+    arm.uc.reg_write(UC_ARM_REG_R2, 0)
+    arm.call('paletteInit', 1, 3)
+    remap = arm.read(lut + 2 * (0x400 + 84), 2)
+    assert remap != 0x1454
+    arm.call('paletteRasterVBlank')
+    arm.call('paletteRasterVCountIrq')
+    arm.write(0x04000006, 24 + 84, 2)
+    arm.call('paletteRasterHBlankIrq')
+    assert arm.read(0x05000082, 2) == remap
+    arm.uc.reg_write(UC_ARM_REG_R2, 0)
+    arm.call('paletteInit', 2, 4)
     arm.write(lut + 2 * (0x400 + 84), 0x4567, 2)
     arm.call('paletteRasterVBlank')
     arm.call('paletteRasterVCountIrq')
@@ -110,6 +128,27 @@ def dense_capacity(path):
     assert writes == [(0x05000000 + 2 * i, 2, 0x1400 + y + i)
                       for y in range(127, 143) for i in range(64, 128)]
     assert arm.read(0x04000004, 2) & 0x30 == 0
+
+
+def dense_replacement(path):
+    # Same shape and counts, including slot reuse; only the colors differ.
+    arm = setup(path, 1, 0xE0)
+    for tag in range(1, 6):
+        arm.call('paletteRasterBeginFrame')
+        for y in (3, 4):
+            arm.write(arm.address('sphinx0') + arm.address('scanline'), y)
+            arm.write(arm.SCRATCH + 0x3002, 16 * tag + y, 2)
+            arm.call('paletteRasterCapturePaletteWrite', 0xFE02)
+        complete(arm)
+        for _ in range(2):
+            arm.call('paletteRasterVBlank')
+            arm.write(0x04000006, 26, 2)
+            arm.call('paletteRasterVCountIrq')
+            arm.write(0x04000004, arm.read(0x04000004, 2) | 2, 2)
+            for y in (3, 4):
+                arm.write(0x04000006, 24 + y, 2)
+                arm.call('paletteRasterHBlankIrq')
+                assert arm.read(0x05000002, 2) == 0x1000 + 16 * tag + y
 
 
 def full_list(path):
@@ -264,6 +303,59 @@ def capture_bridge(path):
     assert all(start <= pc < end for pc in pcs), [hex(pc) for pc in pcs if not start <= pc < end][:3]
 
 
+def palette_words(path):
+    arm = setup(path, 1, 0xE0)
+    ram, table = arm.address('wsRAM'), arm.address('V30OpTable')
+    spx = arm.address('sphinx0')
+    pal = ram + 0xFE00
+    arm.write(table - 4, ram)
+    arm.write(spx + arm.address('paletteRAM'), pal)
+    arm.write(spx + arm.address('scanline'), 12)
+    arm.call('paletteRasterBeginFrame')
+    reads = []
+    arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, op, addr, size, val, data:
+                    reads.append(addr), begin=pal, end=pal + 511)
+
+    def store(symbol, addr, value):
+        regs = {UC_ARM_REG_R0: addr << 12, UC_ARM_REG_R1: value, UC_ARM_REG_R11: table,
+                UC_ARM_REG_R8: 8, UC_ARM_REG_R9: 9, UC_ARM_REG_R10: 10,
+                UC_ARM_REG_SP: arm.uc.reg_read(UC_ARM_REG_SP)}
+        for reg, val in regs.items():
+            arm.uc.reg_write(reg, val)
+        arm.uc.reg_write(UC_ARM_REG_LR, arm.RETURN)
+        arm.uc.emu_start(arm.address(symbol), arm.RETURN, count=1000)
+        assert arm.uc.reg_read(UC_ARM_REG_PC) == arm.RETURN
+        assert all(arm.uc.reg_read(reg) == val for reg, val in regs.items())
+
+    active = arm.address('captureFrame')
+    frame_reads = []
+    arm.uc.hook_add(UC_HOOK_MEM_READ, lambda uc, op, addr, size, val, data:
+                    frame_reads.append(addr), begin=active, end=active + 3)
+    store('dmaWriteMem20W', 0xFE82, 0x4321)
+    assert frame_reads
+    frame_reads.clear()
+    store('dmaWriteMem20W', 0xFE82, 0x4321)
+    assert not frame_reads, frame_reads
+    store('cpuWriteMem20W', 0xFE82, 0xABCD4321)
+    assert arm.read(pal + 130, 2) == 0x4321
+    assert not reads, reads  # Aligned words already provide both bytes.
+    store('cpuWriteMem20', 0xFE83, 0x05)
+    assert arm.read(pal + 130, 2) == 0x0521
+    complete(arm)
+    assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 1
+    arm.call('paletteRasterVBlank')
+    arm.call('paletteRasterVCountIrq')
+    assert arm.read(0x05000082, 2) == 0x1521
+    # An identical write in a different video mode must still invalidate replay.
+    arm.call('paletteRasterBeginFrame')
+    store('dmaWriteMem20W', 0xFE82, 0x352)
+    arm.write(spx + arm.address('wsvVideoMode'), 0x80, 1)
+    store('dmaWriteMem20W', 0xFE82, 0x352)
+    arm.write(spx + arm.address('wsvVideoMode'), 0xE0, 1)
+    complete(arm)
+    assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 0
+
+
 def dense_irq(path):
     # A section attribute on an inlined helper does not keep the IRQ in ITCM.
     start, end = itcm_range(path)
@@ -335,7 +427,7 @@ if __name__ == '__main__':
     if not __debug__:
         sys.exit('Assertions required')
     for case in (mono, dense, port_masks, dense_irq, capture_bridge, sparse_rollover,
-                 capture_reads, full_list, dense_capacity):
+                 capture_reads, full_list, dense_capacity, dense_replacement, palette_words):
         if len(sys.argv) == 2 or case.__name__ == sys.argv[2]:
             case(Path(sys.argv[1]))
             print('PASS', case.__name__)

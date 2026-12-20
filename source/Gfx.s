@@ -294,6 +294,10 @@ noMap:							;@ Map 0000rrrrggggbbbb  ->  0bbbbbgggggrrrrr
 	strh r5,[r6,r4]
 	subs r4,r4,#2
 	bpl noMap
+	;@ Invalidate repeated-frame colors after the complete LUT is visible.
+	ldr r4,=densePaletteValid
+	mov r5,#0
+	strb r5,[r4]
 
 	ldmfd sp!,{r4-r9,lr}
 	bx lr

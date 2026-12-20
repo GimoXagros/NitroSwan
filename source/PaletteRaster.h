@@ -21,6 +21,8 @@ void paletteRasterConfigure(const WsHeader *header);
 void paletteRasterPrepareStateRestore(void);
 void paletteRasterCompleteStateRestore(const WsHeader *header);
 void paletteRasterCapturePaletteWrite(unsigned int address);
+// Internal aligned CPU/DMA store after the palette range and enable checks.
+void paletteRasterCapturePaletteWord(unsigned int address, unsigned int value);
 void paletteRasterMonoWrite(unsigned int value, unsigned int port, unsigned int old);
 void wsvVideoRegisterWriteCallback(unsigned int port);
 void paletteRasterFrameComplete(void);

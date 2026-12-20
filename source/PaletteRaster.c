@@ -56,7 +56,9 @@ static DTCM_DATA PaletteDelta nextEvent;
 // Display-only scratch. The three capture lists retain raw colors for remaps.
 // High byte: line. Next byte: BG byte offset. Low half: mapped color.
 static u32 denseEvents[MAX_BG_PALETTE_DELTAS + 1] __attribute__((aligned(32)));
-bool wsvVideoWriteCallbackEnabled;
+// Gfx.s clears this when paletteInit finishes rebuilding MAPPED_RGB.
+DTCM_DATA volatile u8 densePaletteValid;
+DTCM_DATA bool wsvVideoWriteCallbackEnabled;
 volatile u16 paletteRasterEventsFrame;
 volatile u16 paletteRasterEventsMaximum;
 volatile u16 paletteRasterDroppedFrame;
@@ -84,8 +86,7 @@ static bool directColorPalette(void) {
 	return (sphinx0.videoMode & 0xC0) == 0xC0;
 }
 
-static bool canCapturePalette(void) {
-	PaletteDeltaFrame *frame = &frames[captureFrame];
+static bool canCapturePalette(PaletteDeltaFrame *frame) {
 	if (!directColorPalette()) {
 		frame->replayable = false;
 	}
@@ -112,6 +113,7 @@ static void quiesceRaster(void) {
 	readyFrame = -1;
 	pendingFrame = -1;
 	activeFrame = -1;
+	densePaletteValid = 0;
 	replayCursor = 0;
 	leaveCriticalSection(oldIme);
 	stopReplayIrq();
@@ -228,7 +230,7 @@ static inline void applyMonoByte(unsigned int index, u8 value) {
 }
 
 static void captureBackdropWrite(void) {
-	if (frames[captureFrame].mono || !canCapturePalette()) {
+	if (frames[captureFrame].mono || !canCapturePalette(&frames[captureFrame])) {
 		return;
 	}
 	const u16 *palette = (const u16 *)sphinx0.paletteRAM;
@@ -274,20 +276,29 @@ RASTER_HOT void paletteRasterCapturePaletteWrite(unsigned int address) {
 	if (!wsvVideoWriteCallbackEnabled || address < 0xFE00 || address > 0xFFFF) {
 		return;
 	}
-	if (frames[captureFrame].mono || !canCapturePalette()) {
-		return;
-	}
 	const u16 *palette = (const u16 *)sphinx0.paletteRAM;
+	paletteRasterCapturePaletteWord(address, palette[(address - 0xFE00) >> 1]);
+}
+
+// Memory.s has checked the palette window and callback enable bit. A byte
+// write needs the other byte from RAM; an aligned word already has both.
+RASTER_HOT void paletteRasterCapturePaletteWord(unsigned int address, unsigned int value) {
 	const unsigned int index = (address - 0xFE00) >> 1;
-	const u16 rawColor = palette[index];
-	const u32 line = sphinx0.scanline;
-	if (index > 0 && index < WS_BG_COLORS && rawColor != previousPalette[index]) {
+	const u16 rawColor = value;
+	const bool changed = index > 0 && index < WS_BG_COLORS && rawColor != previousPalette[index];
+	// Repeated scanline uploads often change only a few colors. A mode
+	// transition or a backdrop write still needs its normal side effects.
+	if (!changed && index != sphinx0.bgColor && directColorPalette()) return;
+	PaletteDeltaFrame *frame = &frames[captureFrame];
+	if (frame->mono || !canCapturePalette(frame)) return;
+	if (changed) {
+		const u32 line = sphinx0.scanline;
 		previousPalette[index] = rawColor;
 		if (line < WS_VISIBLE_LINES - 1) {
-			appendDelta(&frames[captureFrame], line + 1, index, rawColor);
+			appendDelta(frame, line + 1, index, rawColor);
 		}
 		else if (line >= WS_VISIBLE_LINES) {
-			setBaseColor(&frames[captureFrame], index, rawColor);
+			setBaseColor(frame, index, rawColor);
 		}
 	}
 	if (index == sphinx0.bgColor) {
@@ -312,7 +323,7 @@ void paletteRasterFrameComplete(void) {
 		finished->replayable = finished->monoTouched && !(sphinx0.videoMode & 0x80);
 		__builtin_memcpy(finished->monoPool, &sphinx0.color01, 4);
 	} else {
-		canCapturePalette();
+		canCapturePalette(finished);
 	}
 	if (!finished->replayable) {
 		finished->count = 0;
@@ -369,6 +380,7 @@ void paletteRasterVBlank(void) {
 	if (readyFrame >= 0) {
 		activeFrame = readyFrame;
 		readyFrame = -1;
+		densePaletteValid = 0;
 	}
 	PaletteDeltaFrame *active = &frames[activeFrame];
 	// Use the completed frame's mode, not a subsequent unfinished guest frame.
@@ -406,15 +418,16 @@ void paletteRasterVBlank(void) {
 	// status bit high. Start HBlank service ahead of the first dense row.
 	stopReplayIrq();
 	nextEvent = active->delta[0];
-	if (active->adjacent && !active->mono) {
-		// A dense row may need dozens of writes in one HBlank. Resolve colors
-		// before scanout, including repeated frames after a gamma change.
+	if (active->adjacent && !active->mono && !densePaletteValid) {
+		// Only the mapped list survives a repeat. Base, cursor and IRQ
+		// scheduling still restart every time the host displays the frame.
 		for (unsigned int i = 0; i < active->count; i++) {
 			const u32 event = active->delta[i];
 			denseEvents[i] = (event << 24) | ((event & 0x7F00) << 9) | mapColor(event >> 16);
 		}
 		// No line limit can exceed this guard, even for a completely full list.
 		denseEvents[active->count] = 0xFFFFFFFFu;
+		densePaletteValid = 1;
 	}
 	SetYtrigger(DS_GAME_TOP + deltaLine(nextEvent) - (active->adjacent ? 2 : 0));
 	REG_DISPSTAT |= DISP_YTRIGGER_IRQ;

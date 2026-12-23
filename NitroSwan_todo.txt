@@ -6,11 +6,13 @@ The versioned DS rebuild was checked in melonDS, not retested on hardware.
 See Docs/FinalLapRaster.md for the test scope and remaining limitations.
 r13: the user confirmed cheats and gameplay on the hardware test candidate.
 
-Earlier result: user hardware verification confirms the reported character
+r10 candidate result: user hardware verification confirms the reported character
 motion/trail, Rockman & Forte and background palette defects resolved.
 Digimon -> One Piece -> Dicing Knight switching was also reported working.
 See Docs/ReleaseValidation-r10.md for candidate/final-build evidence boundaries.
-PR #11/#12 are integrated into main for r10; historical releases are preserved.
+r11 RTC minute-steady output was tested with linked ARM code on both build
+profiles. Physical cartridge IRQ delivery remains a separate validation task.
+See Docs/README.md for the current guides and dated release records.
 
 Next priorities (estimates, not delivery promises):
   P1 / High: verify the BG snapshot change on hardware with multiple guest

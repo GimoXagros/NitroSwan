@@ -2,7 +2,7 @@
 
 This guide describes development procedure, not a hardware certification.
 Start with the current [TODO](../NitroSwan_todo.txt) and
-[repository maintenance policy](RepositoryMaintenance-r10.md). The dated
+[renderer architecture](Architecture.md). The dated
 [audit snapshot](BaselineAudit-r7.md) preserves earlier findings; consult current
 release evidence before treating any historical item as still open. The current
 release is `v0.7.7-custom.r14`; its evidence and remaining runtime gates are

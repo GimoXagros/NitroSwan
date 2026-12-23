@@ -40,8 +40,13 @@ class BaselineAuditTests(unittest.TestCase):
     def test_dead_line_index_not_part_of_replay(self):
         source = (ROOT / "source/PaletteRaster.c").read_text(encoding="utf-8")
         self.assertNotIn("lineStart", source)
-        self.assertIn("active->delta[replayCursor++]", source)
-        self.assertIn("replayCursor < active->count", source)
+        self.assertIn("unsigned int cursor = replayCursor;", source)
+        self.assertIn("if (cursor >= count)", source)
+        self.assertIn("while ((int)deltaLine(event) <= line)", source)
+        self.assertLess(source.index("if (++cursor == count) break;"),
+                        source.index("event = active->delta[cursor];"))
+        self.assertIn("nextEvent = event;", source)
+        self.assertIn("replayCursor = cursor;", source)
 
     def test_obj_metrics_separate_seed_and_publication_clocks(self):
         source = (ROOT / "source/ObjTileBuffer.c").read_text(encoding="utf-8")

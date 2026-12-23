@@ -24,7 +24,12 @@ class ArmImage:
     def __init__(self, path):
         self.uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
         self.symbols = {}
-        for start, size in ((0x01000000, 0x10000), (0x02000000, 0x1000000),
+        # BlocksDS 2 moved ITCM. Map only the linked alias for this binary.
+        with path.open('rb') as source:
+            itcm = ELFFile(source).get_section_by_name('.itcm')['sh_addr']
+        if itcm not in (0x01000000, 0x01FF0000):
+            raise ValueError(f'Unexpected ARM9 ITCM base: {itcm:#x}')
+        for start, size in ((itcm, 0x8000), (0x02000000, 0x1000000),
                             (0x04000000, 0x10000), (0x05000000, 0x10000),
                             (0x06000000, 0x800000), (0x07000000, 0x10000)):
             self.uc.mem_map(start, size)
@@ -105,17 +110,18 @@ def oam_source(path, scroll, completed):
 
 def palette_repeat(path, events):
     arm = ArmImage(path)
-    arm.set('rasterEnabled', 1, 1)
+    arm.set('gSOC', 1, 1)
     arm.write(arm.address('sphinx0') + arm.address('wsvVideoMode'), 0xC0, 1)
-    arm.call('paletteRasterBeginFrame')
-    arm.set('readyFrame', 0)
-    arm.set('activeFrame', -1)
-    frame = arm.address('frames')
-    # base[128], delta[384] {u8 line,index; u16 color}, count, dropped.
-    arm.write(frame + 2, 0x1234, 2)
+    arm.write(arm.SCRATCH + 0x3002, 0x1234, 2)
+    arm.call('paletteRasterConfigure', arm.SCRATCH + 0x2000)
     arm.write(arm.address('MAPPED_RGB') + 0x234 * 2, 0x1234, 2)
-    arm.uc.mem_write(frame + 256, struct.pack('<BBH', 5, 1, 0x4321))
-    arm.write(frame + 256 + 384 * 4, events, 2)
+    if events:
+        arm.write(arm.address('sphinx0') + arm.address('scanline'), 4)
+        arm.write(arm.SCRATCH + 0x3002, 0x4321, 2)
+        arm.call('paletteRasterCapturePaletteWrite', 0xFE02)
+    arm.call('paletteRasterFrameComplete')
+    arm.call('paletteRasterCommitFrame')
+    assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == events
     arm.call('paletteRasterVBlank')
     arm.write(0x05000002, 0x9999, 2)  # next host palette DMA, no new WS frame
     arm.call('paletteRasterVBlank')

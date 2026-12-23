@@ -40,7 +40,7 @@ def bg_active_lifetime(path):
     packed_tile(arm, 0x11)
     complete(arm)
     arm.call('videoTileBufferVBlank')
-    active = 0x06008000 + arm.read(arm.address('wsvBgReadyTileOffset'), 2)
+    active = 0x06000000 + ((arm.read(0x04000008, 2) >> 2) & 15) * 0x4000
     initial = arm.read(active)
     packed_tile(arm, 0x22)
     complete(arm)
@@ -49,13 +49,22 @@ def bg_active_lifetime(path):
     obj_before = arm.read(0x06400000)
     selected_bg = arm.read(0x04000008, 2)
     arm.call('videoTileBufferVBlank')
+    ready = 0x06000000 + ((arm.read(0x04000008, 2) >> 2) & 15) * 0x4000
+    displayed = arm.read(ready)
+    obj_after = arm.read(0x06400000)
+    complete(arm)
+    arm.call('videoTileBufferVBlank')
+    latest = 0x06000000 + ((arm.read(0x04000008, 2) >> 2) & 15) * 0x4000
+    final_word = arm.read(latest)
     return {
         'case': 'bg-active-bank-survives-two-dirty-builds',
         'active_bg_address': hex(active), 'bg0cnt_before_irq': hex(selected_bg),
         'initial_word': hex(initial), 'unfinished_build_word': hex(changed),
         'obj_host_before_irq': hex(obj_before),
-        'obj_host_after_irq': hex(arm.read(0x06400000)),
-        'pass': changed == initial,
+        'obj_host_after_irq': hex(obj_after),
+        'next_word': hex(displayed), 'final_word': hex(final_word),
+        'pass': initial == changed == obj_before == 0x11111111
+                and displayed == obj_after == 0x22222222 and final_word == 0x33333333,
         'limit': 'Synthetic linked ARM content lifetime; no scanout pixels.',
     }
 
@@ -224,15 +233,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('elf', type=Path)
     parser.add_argument('--include-known-bg', action='store_true',
-                        help='Include independent unresolved BG lifetime case (expected FAIL).')
+                        help='Compatibility flag; the BG lifetime case now always runs.')
     args = parser.parse_args()
     results = [latch_pairing(args.elf, mode=mode) for mode in (0, 0x80, 0xC0, 0xE0)]
     results += [latch_pairing(args.elf, False)]
     results += [latch_pairing(args.elf, mode=before, next_mode=after)
                 for before, after in ((0, 0xC0), (0xC0, 0xE0), (0xE0, 0x80))]
     results += [restored_oam_survives_resume(args.elf, line) for line in (141, 143)]
-    if args.include_known_bg:
-        results.append(bg_active_lifetime(args.elf))
+    results.append(bg_active_lifetime(args.elf))
     print(json.dumps({'elf': str(args.elf),
                       'sha256': hashlib.sha256(args.elf.read_bytes()).hexdigest(),
                       'results': results}, indent=2))

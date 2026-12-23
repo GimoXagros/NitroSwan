@@ -3,7 +3,9 @@
 #include <string.h>
 
 #include "Cheats.h"
+#include "Gfx.h"
 #include "Memory.h"
+#include "WSCart/WSCart.h"
 #include "Shared/FileHelper.h"
 #include "Shared/UnicodeText.h"
 #include "Shared/EmuMenu.h"
@@ -19,6 +21,7 @@ typedef struct {
 
 static Cheat cheats[MAX_CHEATS];
 static int cheatCount;
+static char cheatPath[FILEPATH_MAX_LENGTH + FILENAME_MAX_LENGTH + 5];
 
 static int hexValue(char value) {
 	if (value >= '0' && value <= '9') return value - '0';
@@ -76,16 +79,34 @@ static bool parseCode(const char *code, Cheat *cheat) {
 }
 
 void cheatsReset(void) {
+	cheatPath[0] = 0;
 	memset(cheats, 0, sizeof(cheats));
 	cheatCount = 0;
 }
 
-bool cheatsLoad(void) {
+// Keep the path we actually opened: loading saves or browsing changes cwd.
+static FILE *openCheats(const char *directory, const char *name) {
+	const size_t size = sizeof(cheatPath);
+	size_t len = strlcpy(cheatPath, directory, size);
+	if (len >= size) return NULL;
+	if (len && cheatPath[len - 1] != '/') {
+		if (strlcat(cheatPath, "/", size) >= size) return NULL;
+	}
+	if (strlcat(cheatPath, name, size) >= size) return NULL;
+	char *base = strrchr(cheatPath, '/');
+	char *ext = strrchr(base ? base + 1 : cheatPath, '.');
+	if (ext) *ext = 0;
+	if (strlcat(cheatPath, ".cht", size) >= size) return NULL;
+	return fopen(cheatPath, "r");
+}
+
+bool cheatsLoad(const char *romPath) {
 	cheatsReset();
-	if (currentFilename[0] == 0) return false;
-	char cheatName[FILENAME_MAX_LENGTH];
-	setFileExtension(cheatName, currentFilename, ".cht", sizeof(cheatName));
-	FILE *file = fopen(cheatName, "r");
+	if (!romPath || !*romPath || !currentFilename[0]) return false;
+	const bool absolute = romPath[0] == '/' || strchr(romPath, ':');
+	FILE *file = openCheats(absolute ? "" : currentDir, romPath);
+	if (!file) file = openCheats("/nitroswan", currentFilename);
+	if (!file) file = openCheats("/data/nitroswan", currentFilename);
 	if (file == NULL) return false;
 
 	char line[256];
@@ -126,10 +147,8 @@ bool cheatsLoad(void) {
 }
 
 bool cheatsSave(void) {
-	if (cheatCount == 0 || currentFilename[0] == 0) return false;
-	char cheatName[FILENAME_MAX_LENGTH];
-	setFileExtension(cheatName, currentFilename, ".cht", sizeof(cheatName));
-	FILE *file = fopen(cheatName, "w");
+	if (cheatCount == 0 || !cheatPath[0]) return false;
+	FILE *file = fopen(cheatPath, "w");
 	if (file == NULL) return false;
 	for (int i = 0; i < cheatCount; i++) {
 		if (cheats[i].hasCompare) {
@@ -152,12 +171,15 @@ void cheatsApply(void) {
 	if (cheatCount == 0) return;
 	for (int i = 0; i < cheatCount; i++) {
 		if (!cheats[i].enabled) continue;
+		// Segment 1 can be switched to cartridge flash instead of SRAM.
+		if (cheats[i].address >= 0x10000 &&
+				((sphinx0.bank1Map & 1) || (int)(cheats[i].address & 0xFFFF) >= sramSize)) continue;
 		const u32 scaledAddress = cheats[i].address << 12;
 		if (cheats[i].hasCompare
-				&& cpuReadMem20(scaledAddress) != cheats[i].compare) {
+				&& cheatReadByte(scaledAddress) != cheats[i].compare) {
 			continue;
 		}
-		cpuWriteMem20(scaledAddress, cheats[i].value);
+		cheatWriteByte(scaledAddress, cheats[i].value);
 	}
 }
 

@@ -4,6 +4,10 @@ Start with the [user guide](../README.md) to choose a build, set up games and co
 
 ## Evidence by release
 
+The [r14 release](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r14) updates BG snapshots and palette replay. The [renderer report](FinalLapRaster.md) distinguishes hardware checks on the candidate from melonDS checks on the versioned DS build.
+
+The [r13 release](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r13) covers cheat support.
+
 The [r12 release](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r12) covers RTC status register writes and the linked ARM checks for DS and DSi.
 
 The [r11 release](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r11) records minute-steady RTC output validation. The [November RTC report](RTC-Resolution-20261109.md) covers the earlier calendar and time-conversion work.

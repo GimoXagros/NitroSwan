@@ -21,7 +21,7 @@
 #include "PaletteRaster.h"
 #include "Cheats.h"
 
-#define EMUVERSION "V0.7.7-custom.r12 2026-12-04"
+#define EMUVERSION "V0.7.7-custom.r14 2026-12-20"
 
 void hacksInit(void);
 

@@ -9,7 +9,7 @@
 #define MAX_CHEAT_NAME_BYTES (MAX_CHEAT_NAME_COLUMNS * 4 + 1)
 
 void cheatsReset(void);
-bool cheatsLoad(void);
+bool cheatsLoad(const char *romPath);
 bool cheatsSave(void);
 void cheatsApply(void);
 int cheatsGetCount(void);

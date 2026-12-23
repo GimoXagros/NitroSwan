@@ -36,6 +36,7 @@ static const char *const wsEepromName = "wsinternal.eeprom";
 static const char *const wscEepromName = "wscinternal.eeprom";
 static const char *const scEepromName = "scinternal.eeprom";
 static const char *const nitroSwanName = "@ NitroSwan @";
+static bool nvramReadFailed;
 
 char translateDSChar(u16 char16);
 
@@ -178,6 +179,7 @@ bool updateSettingsFromWS() {
 	}
 	if (memcmp(cfg.name, userData->name, 16) != 0) {
 		memcpy(cfg.name, userData->name, 16);
+		changed = true;
 	}
 	settingsChanged |= changed;
 	return changed;
@@ -292,7 +294,17 @@ static void loadFlashMem() {
 	}
 }
 
+// Recheck the mapper sizes at the I/O boundary: IPS and reset can also
+// rebuild the mapper without going through the ROM browser.
+static bool cartStorageFits(void) {
+	return (unsigned)sramSize <= sizeof(cartSRAM)
+		&& (unsigned)eepromSize <= sizeof(cartEepromMem);
+}
+
 void loadNVRAM() {
+	if (!gameInserted || !cartStorageFits()) {
+		return;
+	}
 	loadFlashMem();
 	FILE *wssFile;
 	char nvRamName[FILENAME_MAX_LENGTH];
@@ -323,7 +335,12 @@ void loadNVRAM() {
 		wssFile = fopen(nvRamName, "rb");
 	}
 	if (wssFile) {
-		if (fread(nvMem, 1, saveSize, wssFile) != saveSize) {
+		// Do not partially import a truncated file or let the next automatic
+		// save overwrite the only copy after a failed read.
+		nvramReadFailed = fseek(wssFile, 0, SEEK_END) != 0
+			|| ftell(wssFile) < saveSize || fseek(wssFile, 0, SEEK_SET) != 0
+			|| fread(nvMem, 1, saveSize, wssFile) != saveSize;
+		if (nvramReadFailed) {
 			infoOutput("Bad NVRAM file:");
 			infoOutput(nvRamName);
 		}
@@ -333,7 +350,6 @@ void loadNVRAM() {
 		fclose(wssFile);
 	}
 	else {
-//		memset(nvMem, 0, saveSize);
 		infoOutput("Couldn't open NVRAM file:");
 		infoOutput(nvRamName);
 	}
@@ -371,7 +387,14 @@ static void saveFlashMem() {
 }
 
 void saveNVRAM() {
+	if (!gameInserted || !cartStorageFits()) {
+		return;
+	}
 	saveFlashMem();
+	if (nvramReadFailed) {
+		infoOutput("NVRAM read failed. Not saved.");
+		return;
+	}
 	FILE *wssFile;
 	char nvRamName[FILENAME_MAX_LENGTH];
 	int saveSize = 0;
@@ -409,11 +432,15 @@ void saveNVRAM() {
 }
 
 void loadState() {
-	loadDeviceState(folderName);
+	if (gameInserted) {
+		loadDeviceState(folderName);
+	}
 }
 
 void saveState() {
-	saveDeviceState(folderName);
+	if (gameInserted) {
+		saveDeviceState(folderName);
+	}
 }
 
 //---------------------------------------------------------------------------------
@@ -594,6 +621,15 @@ bool loadGame(const char *gameName) {
 		}
 
 		if (gRomSize) {
+			// The loader has already overwritten the previous cartridge. Never
+			// run it or autosave its data under a rejected image's filename.
+			gameInserted = false;
+			powerIsOn = false;
+			if (gRomSize < sizeof(WsHeader) || gRomSize > maxSize) {
+				infoOutput("Invalid ROM size.");
+				gRomSize = 0;
+				return true;
+			}
 #ifdef DSPICO_LAUNCH_DIAGNOSTIC
 			drawText("D4 cartridge setup", 14, 0);
 #endif
@@ -618,6 +654,16 @@ bool loadGame(const char *gameName) {
 			drawText("D4c renderer stopped", 14, 0);
 #endif
 			loadCart();
+			if (!cartStorageFits()) {
+				infoOutput("Unsupported save size.");
+				return true;
+			}
+			// A new cartridge starts like a cold boot, even without a save file.
+			// Soft reset calls loadCart directly and keeps unsaved changes.
+			memset(cartSRAM, 0, sizeof(cartSRAM));
+			memset(cartEepromMem, 0, sizeof(cartEepromMem));
+			flashMemChanged = 0;
+			nvramReadFailed = false;
 #ifdef DSPICO_LAUNCH_DIAGNOSTIC
 			drawText("D4d cart reset", 14, 0);
 #endif
@@ -639,7 +685,7 @@ bool loadGame(const char *gameName) {
 #ifdef DSPICO_LAUNCH_DIAGNOSTIC
 			drawText("D6a state ready", 16, 0);
 #endif
-			cheatsLoad();
+			cheatsLoad(gameName);
 #ifdef DSPICO_LAUNCH_DIAGNOSTIC
 			drawText("D6b cheats ready", 16, 0);
 			drawText("D7 launch", 17, 0);
@@ -663,6 +709,9 @@ void selectGame() {
 }
 
 void checkMachine() {
+	if (gRomSize < sizeof(WsHeader)) {
+		return;
+	}
 	char fileExt[8];
 	getFileExtension(fileExt, currentFilename);
 	if (romSpacePtr[gRomSize - 9] != 0 || strstr(fileExt, ".wsc")) {
@@ -704,7 +753,12 @@ static int loadBIOS(void *dest, const char *fPath, const int maxSize) {
 		sPtr += 1;
 		chdir("/");
 		chdir(tempString);
-		return loadROM(dest, sPtr, maxSize);
+		// Shared loadROM records every successful load as the save basename.
+		char gameFilename[sizeof(currentFilename)];
+		strlcpy(gameFilename, currentFilename, sizeof(gameFilename));
+		int size = loadROM(dest, sPtr, maxSize);
+		strlcpy(currentFilename, gameFilename, sizeof(currentFilename));
+		return size;
 	}
 	return 0;
 }

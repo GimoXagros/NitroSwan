@@ -1,4 +1,10 @@
-NitroSwan Todo — v0.7.7-custom.r12 (2026-12-04)
+NitroSwan Todo — v0.7.7-custom.r14 (2026-12-20)
+
+r14: the user confirmed graphics, speed and sound in Final Lap 2000 and
+Final Lap Special on hardware with BGSync-Test. Retain both as controls.
+The versioned DS rebuild was checked in melonDS, not retested on hardware.
+See Docs/FinalLapRaster.md for the test scope and remaining limitations.
+r13: the user confirmed cheats and gameplay on the hardware test candidate.
 
 r10 candidate result: user hardware verification confirms the reported character
 motion/trail, Rockman & Forte and background palette defects resolved.
@@ -9,8 +15,8 @@ profiles. Physical cartridge IRQ delivery remains a separate validation task.
 See Docs/README.md for the current guides and dated release records.
 
 Next priorities (estimates, not delivery promises):
-  P1 / High: isolate the independent BG active-bank lifetime counterexample
-             with several guest frames before host VBlank; confirm game impact.
+  P1 / High: verify the BG snapshot change on hardware with multiple guest
+             frames per VBlank; linked ARM coverage is not a scanout test.
   P1 / High: full reset/ROM-switch/failing-ROM-load/save-load/BIOS/LCD matrix,
              including safe behavior after partially failed ROM reads.
   P1 / Medium: retain tested Rockman Crystal/Auto, One Piece sky/motion and
@@ -32,7 +38,7 @@ Additional tracked limitations:
   P2 / Medium-high: Debug Step Frame ARM-to-C stack alignment (present since r8).
                     Keep separate from normal gameplay; avoid until corrected.
   Historical reports awaiting a current controlled reproduction:
-    Anode/Cathode battle gradients; Final Lap 2000/Special road palettes;
+    Anode/Cathode battle gradients;
     Hataraku Chocobo transitions; Cardcaptor Sakura and Mr. Driller timing;
     Final Fantasy, Makaimura, Evangelion and Romancing Sa-Ga sprite windows.
   Dicing Knight shadows/OBJ-FG priority remain a separate issue.

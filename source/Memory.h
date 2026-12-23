@@ -14,6 +14,9 @@ extern "C" {
 
 #include <nds.h>
 
+// C entry points for scaled byte addresses. Core accessors below require r11.
+u8 cheatReadByte(u32 scaledAddress);
+void cheatWriteByte(u32 scaledAddress, u8 value);
 u8 cpuReadMem20(u32 addr);
 u16 cpuReadMem20W(u32 addr);
 u16 dmaReadMem20W(u32 addr);

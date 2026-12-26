@@ -229,7 +229,7 @@ def restored_oam_survives_resume(path, start_line):
     }
 
 
-def early_packed_upload(path):
+def early_packed_upload(path, clean=False, consume=False):
     """A tile uploaded during scanout must not tear a later sprite or change an early one."""
     arm = ArmImage(path)
     arm.call('objTileBufferReset')
@@ -244,6 +244,12 @@ def early_packed_upload(path):
         arm.write(spx + arm.address('wsvSpriteRAM') + i * 4, 0x20002000 | y << 16 | tile)
     arm.uc.mem_write(ram + 0x4000, b'\x11' * 128)
     invoke(arm, 'newFrame')
+    if clean:
+        complete(arm)
+        if consume:
+            arm.call('videoTileBufferVBlank')
+        invoke(arm, 'newFrame')
+        assert arm.read(arm.address('objSeedBytesFrame')) == 0
     arm.uc.mem_write(ram + 0x4000, b'\x23' * 128)
     markers = arm.address('DIRTYTILES') + 0x200
     arm.write(markers, 0)
@@ -251,10 +257,13 @@ def early_packed_upload(path):
     arm.write(spx + arm.address('scanline'), 0)
     for _ in range(48):
         invoke(arm, 'wsvDoScanline')
+    if clean:
+        arm.call('videoTileBufferVBlank')
+        assert bytes(arm.uc.mem_read(0x06400000, 128)) == b'\x11' * 128
     complete(arm)
     arm.call('videoTileBufferVBlank')
     obj = bytes(arm.uc.mem_read(0x06400000, 128))
-    return {'case': 'packed-upload-before-first-sprite-use',
+    return {'case': f'packed-upload-before-first-sprite-use-clean-{clean}-consumed-{consume}',
             'tile_heads': list(obj[::32]),
             'pass': obj == b'\x32' * 32 + b'\x11' * 96 and arm.read(markers) == 0
                     and arm.read(spx + arm.address('scanline')) == 48}
@@ -273,6 +282,7 @@ def main():
     results += [restored_oam_survives_resume(args.elf, line) for line in (141, 143)]
     results.append(bg_active_lifetime(args.elf))
     results.append(early_packed_upload(args.elf))
+    results.extend(early_packed_upload(args.elf, True, consume) for consume in (False, True))
     print(json.dumps({'elf': str(args.elf),
                       'sha256': hashlib.sha256(args.elf.read_bytes()).hexdigest(),
                       'results': results}, indent=2))

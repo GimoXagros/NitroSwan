@@ -83,6 +83,8 @@ def check(path, compat, sync):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Assertions required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("--compat", action="store_true")

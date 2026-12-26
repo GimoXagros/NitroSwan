@@ -149,9 +149,9 @@ static void snapshotBase(PaletteDeltaFrame *frame) {
 	previousBackdrop = backdropRawColor(palette);
 	frame->base[0] = previousBackdrop & 0x0FFF;
 	for (unsigned int index = 1; index < WS_BG_COLORS; index++) {
-		const u16 rawColor = palette[index];
+		const u16 rawColor = palette[index] & 0x0FFF;
 		previousPalette[index] = rawColor;
-		frame->base[index] = rawColor & 0x0FFF;
+		frame->base[index] = rawColor;
 	}
 }
 
@@ -284,7 +284,8 @@ RASTER_HOT void paletteRasterCapturePaletteWrite(unsigned int address) {
 // write needs the other byte from RAM; an aligned word already has both.
 RASTER_HOT void paletteRasterCapturePaletteWord(unsigned int address, unsigned int value) {
 	const unsigned int index = (address - 0xFE00) >> 1;
-	const u16 rawColor = value;
+	// Preserve all 16 bits in guest RAM, but spend delta slots only on RGB12.
+	const u16 rawColor = value & 0x0FFF;
 	const bool changed = index > 0 && index < WS_BG_COLORS && rawColor != previousPalette[index];
 	// Repeated scanline uploads often change only a few colors. A mode
 	// transition or a backdrop write still needs its normal side effects.

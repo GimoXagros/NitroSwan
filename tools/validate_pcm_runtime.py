@@ -2,7 +2,8 @@
 import sys
 from pathlib import Path
 
-from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
+from unicorn.arm_const import UC_ARM_REG_R1
 from validate_renderer_runtime import ArmImage
 
 
@@ -25,7 +26,7 @@ def check(path):
         arm.write(base + arm.address("wsvSoundOutput"), 0 if speaker else 0x80, 1)
         arm.set("pcmReadPtr", start)
         arm.set("pcmWritePtr", start)
-        arm.set("sndWritePtr", ((start + produced) & 2047) << 21)
+        arm.set("sndWritePtr", (start + produced) & 0xFFFFFFFF)
         arm.write(dst - 4, 0xBADF00D)
         arm.write(dst + 4 * length, 0xBADF00D)
         assert arm.call("soundRender", length, dst) == length
@@ -74,7 +75,7 @@ def check(path):
     # Unwrap an overrun and discard only the oldest overwritten words.
     arm.set("pcmReadPtr", 0)
     arm.set("pcmWritePtr", 2040)
-    arm.set("sndWritePtr", 8 << 21)
+    arm.set("sndWritePtr", 2056)
     reads.clear()
     assert arm.call("soundRender", 320, dst) == 320
     assert reads == list(range(8, 328))
@@ -99,7 +100,7 @@ def check(path):
     writer = 1024
     for i, supply in enumerate([160]*24 + [480]*6 + [320]*16):
         writer += supply
-        arm.set("sndWritePtr", (writer & 2047) << 21)
+        arm.set("sndWritePtr", writer)
         reads.clear()
         assert arm.call("soundRender", 320, dst) == 320
         assert arm.read(arm.address("pcmRequested")) == (i+1)*320
@@ -108,6 +109,26 @@ def check(path):
         assert len(reads) == 320
         if i >= 30:
             assert len(set(reads)) == 320
+    assert not io
+    # A full lap while callbacks are delayed must not look like zero arrivals.
+    # Stop at the mixer entry: the last pair is reserved, not yet committed.
+    mixer = arm.address("wsAudioMixer")
+    targets = []
+    arm.uc.hook_add(UC_HOOK_CODE, lambda uc, pc, size, data:
+                    targets.append(uc.reg_read(UC_ARM_REG_R1)), begin=mixer, end=mixer)
+    arm.stub("wsAudioMixer")
+    for produced in (2048, 2050, 4098):
+        arm.call("soundReset")
+        arm.set("pcmReadPtr", 1024)
+        targets.clear()
+        for _ in range(produced // 2):
+            arm.call("soundUpdate")
+        assert targets == [ring + 4 * ((1024 + i) % 2048) for i in range(0, produced, 2)]
+        reads.clear()
+        assert arm.call("soundRender", 400, dst) == 400
+        first = (1024 + produced) % 2048
+        assert reads == list(range(first, first + 400)), (produced, len(reads))
+        assert arm.read(arm.address("pcmWritePtr")) == 1024 + produced
     assert not io
     print("PASS PCM consumption, stereo, speaker, in-flight guard, wrap, mute, reset, ABI, MMIO")
 

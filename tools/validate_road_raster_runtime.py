@@ -341,6 +341,13 @@ def palette_words(path):
     assert not reads, reads  # Aligned words already provide both bytes.
     store('cpuWriteMem20', 0xFE83, 0x05)
     assert arm.read(pal + 130, 2) == 0x0521
+    # The high nibble is readable RAM but does not change the displayed RGB12.
+    arm.write(spx + arm.address('scanline'), 13)
+    store('dmaWriteMem20W', 0xFE82, 0xF521)
+    assert arm.read(pal + 130, 2) == 0xF521
+    arm.write(spx + arm.address('scanline'), 14)
+    store('cpuWriteMem20', 0xFE83, 0xA5)
+    assert arm.read(pal + 130, 2) == 0xA521
     complete(arm)
     assert arm.read(arm.address('paletteRasterEventsFrame'), 2) == 1
     arm.call('paletteRasterVBlank')

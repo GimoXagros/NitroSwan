@@ -1,4 +1,4 @@
-# NitroSwan V0.7.7-custom.r14
+# NitroSwan V0.7.7-custom.r15-rc1
 
 <img align="right" width="220" src="./logo.png" alt="The WonderSwan logo" />
 
@@ -7,6 +7,21 @@ emulator for the Nintendo DS(i)/3DS. This custom release adds an optimized
 Nintendo 3DS DSpico/DSi profile, English/Japanese/Korean menus, multilingual
 filenames, per-game RAM cheats, and accuracy fixes based on the upstream 0.7.7
 core.
+
+## r15-rc1 시험판
+
+정식판은 [r14](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r14)입니다.
+이번 후보는 파일명이 `-raster-sync.nds`로 끝납니다. 3DS+DSpico에서는 DSi 파일을,
+DS/DS Lite에서는 DS 파일을 선택하세요. 설정과 세이브는 먼저 백업해 주세요.
+
+- 한글·일본어 글꼴을 VRAM에 16비트 단위로 올립니다. 기존 글꼴과 문자표는 그대로입니다.
+- 프레임 시작 직후 바뀐 스프라이트 타일을 다시 확인합니다. 배경색이 같으면
+  팔레트 기록을 아끼고 같은 화면을 다시 표시할 때 색 변환 결과를 재사용합니다.
+- 사운드 버퍼가 한 바퀴 이상 돌아도 기록한 샘플 수를 추적합니다. 처리 속도가
+  부족하면 준비된 샘플을 늘려 재생하므로 음높이나 지연이 달라질 수 있습니다.
+
+이 후보는 스캔라인 타이밍과 VBlank 오디오 갱신을 함께 시험합니다.
+실기에서 속도와 음질을 다시 확인하기 전까지는 정식판과 구분해 주세요.
 
 ## r14 공통 렌더러 개선
 
@@ -115,6 +130,8 @@ r11에는 11월 RTC 프로토콜·BCD 시각 변환 수정이 포함됩니다. [
   확인했습니다.
 
 ### Which build should I use? / 빌드 선택
+
+아래 파일명은 정식판 r14 기준입니다. r15-rc1 시험판은 같은 기종의 `-raster-sync.nds` 파일을 사용하세요.
 
 - `NitroSwan-DSi-0.7.7-custom.r14.nds`: DSi 모드의 3DS+DSpico/Pico Loader 및
   DSi용 권장 빌드입니다. 호환성을 위해 주사율 변경은 항상 꺼집니다.
@@ -244,19 +261,20 @@ Codes without an enabled flag are loaded disabled.
 
 BlocksDS and the pinned recursive submodules are required. Follow the
 [development guide](Docs/DevelopmentGuide.md) to clone this fork and initialize
-its dependencies; use tag `v0.7.7-custom.r14` to reproduce the published release.
-For the tested BlocksDS image, see the [CI configuration](.github/workflows/build.yaml) on the default branch.
+its dependencies. Check out tag `v0.7.7-custom.r15-rc1` with its pinned submodules for this preview.
+The download uses both experimental flags below; omit both for a baseline comparison.
+For the tested BlocksDS image, see the [CI configuration](.github/workflows/build.yaml) at this revision.
 Run the regression suite first, then build:
 
 ```sh
 python3 tools/run_core_regressions.py
-make NAME=NitroSwan-DS-0.7.7-custom.r14
+make NAME=NitroSwan-DS-0.7.7-custom.r15-rc1 RASTER_COMPAT=1 RASTER_STREAM_SYNC=1
 ```
 
 The DSi/DSpico build is:
 
 ```sh
-make NAME=NitroSwan-DSi-0.7.7-custom.r14 DSPICO_3DS_BUILD=1 \
+make NAME=NitroSwan-DSi-0.7.7-custom.r15-rc1 RASTER_COMPAT=1 RASTER_STREAM_SYNC=1 DSPICO_3DS_BUILD=1 \
   SPECS="$BLOCKSDS/sys/crts/dsi_arm9.specs"
 ```
 

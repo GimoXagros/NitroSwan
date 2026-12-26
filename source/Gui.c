@@ -21,7 +21,7 @@
 #include "PaletteRaster.h"
 #include "Cheats.h"
 
-#define EMUVERSION "V0.7.7-custom.r14 2026-12-20"
+#define EMUVERSION "V0.7.7-custom.r15-rc1 2026-12-26"
 
 void hacksInit(void);
 
@@ -255,7 +255,7 @@ void uiAbout() {
 	updateMapperInfo(gameInfoString);
 	drawMenuText(gameInfoString, 12, 0);
 
-	drawMenuText("NitroSwan    " EMUVERSION, 21, 0);
+	drawMenuText("NitroSwan " EMUVERSION, 21, 0);
 	drawMenuText("Sphinx       " SPHINXVERSION, 22, 0);
 	drawMenuText("ARMV30MZ     " ARMV30MZVERSION, 23, 0);
 }

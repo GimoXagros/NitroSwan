@@ -44,7 +44,6 @@ soundReset:
 	strb r0,muteSoundChip
 	mov r0,#SOUND_BUFFER_SIZE/2
 	str r0,pcmWritePtr
-	mov r0,r0,lsl#SHIFTVAL		;@ Only keep 11 bits
 	str r0,sndWritePtr
 	mov r0,#0
 	str r0,pcmReadPtr
@@ -91,11 +90,8 @@ soundRender:				;@ r0=length, r1=destination
 	add r3,r3,r0
 	str r3,pcmRequested
 
-	;@ Extend the producer's circular cursor before deciding how much to read.
-	ldr r2,sndWritePtr
-	ldr r7,pcmWritePtr
-	sub r2,r2,r7,lsl#SHIFTVAL
-	add r7,r7,r2,lsr#SHIFTVAL
+	;@ Snapshot the full reservation count: a complete lap is not an empty queue.
+	ldr r7,sndWritePtr
 	str r7,pcmWritePtr
 	ldr r4,pcmReadPtr
 	sub r3,r7,r4
@@ -197,9 +193,10 @@ soundUpdate:				;@ r0 = samples to render
 ;@----------------------------------------------------------------------------
 	ldr r1,=WAVBUFFER
 	ldr r2,sndWritePtr
+	mov r0,r2,lsl#SHIFTVAL		;@ Mask only the ring address, not the counter.
+	add r1,r1,r0,lsr#SHIFTVAL-2
 	mov r0,#2					;@ 24kHz / (75Hz * 160 scanlines) = 2 samples
-	add r1,r1,r2,lsr#SHIFTVAL-2
-	add r2,r2,r0,lsl#SHIFTVAL	;@ Only use top 11 bits
+	add r2,r2,r0
 	str r2,sndWritePtr
 	b wsAudioMixer
 

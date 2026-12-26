@@ -265,6 +265,8 @@ void objTileBufferReset(void) {
 	captureFrameSlot = 0;
 }
 
+static void beginObjGeneration(void);
+
 void objTileBufferBeginFrame(unsigned int videoMode) {
 	// The previous sprite latch is visible now. Preserve its OAM before the
 	// end-of-visible-frame latch replaces the table for the following frame.
@@ -317,15 +319,21 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 	}
 	objSnapshotEnabled = true;
 
-	const unsigned int converted = captureDirtyMarkers(dirty, OBJ_TILE_COUNT, cleanMask, NULL);
+	// The first half of the 4bpp BG scan covers exactly the OBJ markers.
+	unsigned int converted = 0;
+	if (changes & 0xFFFF) {
+		converted = (changes >> 16) ? captureDirtyMarkers(dirty, OBJ_TILE_COUNT, cleanMask, NULL) : bgDirty;
+	}
 	objTilesConvertedWSFrame = converted;
 	if (converted > objTilesConvertedMaximum) {
 		objTilesConvertedMaximum = converted;
 	}
-	if (converted == 0) {
-		return;
+	if (converted != 0) {
+		beginObjGeneration();
 	}
+}
 
+static void beginObjGeneration(void) {
 	const unsigned int sourceOffset = wsvObjTileOffset;
 	const unsigned int destinationOffset = sourceOffset ^ 0x200;
 	seedObjBank(sourceOffset, destinationOffset);
@@ -344,7 +352,7 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 // build bank, and never reinterpret a tile already used earlier this frame.
 void objTileBufferRefreshPending(unsigned int line) {
 	if (previousFormat != 0xE0 || (sphinx0.videoMode & 0xE0) != 0xE0
-			|| !objTilesConvertedWSFrame || !sphinx0.latchedSprCnt) {
+			|| !objSnapshotEnabled || !sphinx0.latchedSprCnt) {
 		return;
 	}
 	const unsigned int count = sphinx0.latchedSprCnt > 128 ? 128 : sphinx0.latchedSprCnt;
@@ -357,7 +365,9 @@ void objTileBufferRefreshPending(unsigned int line) {
 			seen[tile / 32] |= 1u << (tile % 32);
 		}
 	}
-	const unsigned int bank = wsvObjTileOffset;
+	unsigned int bank = wsvObjTileOffset;
+	bool needsBank = objTilesConvertedWSFrame == 0;
+	unsigned int lateTiles = 0;
 	for (unsigned int i = 0; i < count; i++) {
 		const u8 *sprite = &sphinx0.spriteRAM[i * 4];
 		const unsigned int tile = sprite[0] | ((sprite[1] & 1) << 8);
@@ -366,6 +376,13 @@ void objTileBufferRefreshPending(unsigned int line) {
 			continue;
 		}
 		seen[tile / 32] |= bit;
+		// A clean line zero still shares its bank with the last ready frame.
+		if (needsBank) {
+			beginObjGeneration();
+			bank = wsvObjTileOffset;
+			needsBank = false;
+		}
+		lateTiles++;
 		// Keep the dirty marker for the independent BG and next line-zero decode.
 		const u8 *src = wsRAM + 0x4000 + tile * OBJ_TILE_BYTES;
 		u8 *dst = wsvObjTileSnapshots + (bank + tile) * OBJ_TILE_BYTES;
@@ -375,6 +392,10 @@ void objTileBufferRefreshPending(unsigned int line) {
 			word = ((word & 0x0F0F0F0F) << 4) | ((word & 0xF0F0F0F0) >> 4);
 			memcpy(dst + j, &word, sizeof(word));
 		}
+	}
+	if (lateTiles && !objTilesConvertedWSFrame) {
+		objTilesConvertedWSFrame = lateTiles;
+		if (lateTiles > objTilesConvertedMaximum) objTilesConvertedMaximum = lateTiles;
 	}
 }
 

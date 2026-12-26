@@ -1,6 +1,16 @@
 NitroSwan revision history
 -=-=-=-=-=-=-=-=-=-=-=-=-=-
 
+V0.7.7-custom.r15-rc1 - 2026-12-26 (GimoXagros preview)
+	Upload dynamic Korean and Japanese glyphs with aligned VRAM halfwords.
+	Check packed sprite uploads at line 40 even after a clean start. Keep
+	earlier sprites and unpublished frames intact. Reuse BG dirty counts.
+	Compare displayed RGB12 values, cache dense mappings and account for
+	delayed HBlank service without taking over scroll or window DMA.
+	Bound PCM reads, track full producer laps and smooth refill under load.
+	The raster-sync build opts into experimental CPU timing and VBlank
+	stream service. No new physical-device verification for this candidate.
+
 V0.7.7-custom.r14 - 2026-12-20 (GimoXagros custom build)
 	Restore road markings, kerbs and grass bands in Final Lap 2000 and
 	Final Lap Special through the shared renderer, without title checks.

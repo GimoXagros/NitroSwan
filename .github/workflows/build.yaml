@@ -41,85 +41,106 @@ jobs:
         run: python3 tools/run_core_regressions.py
 
       - name: Build DS version
-        run: make -j2 NAME=NitroSwan-DS-0.7.7-custom.r14
+        run: make -j2 NAME=NitroSwan-DS-0.7.7-custom.r15-rc1
 
       - name: Build DSi/DSpico version
         run: |
-          make -j2 NAME=NitroSwan-DSi-0.7.7-custom.r14 DSPICO_3DS_BUILD=1 \
+          make -j2 NAME=NitroSwan-DSi-0.7.7-custom.r15-rc1 DSPICO_3DS_BUILD=1 \
             SPECS="$BLOCKSDS/sys/crts/dsi_arm9.specs"
 
       - name: Execute linked ARM RTC protocol regressions
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_rtc_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_rtc_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_rtc_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_rtc_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Execute linked ARM cartridge save regressions
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_nvram_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_nvram_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_nvram_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_nvram_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Execute linked ARM cheat ABI and path checks
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_cheat_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_cheat_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_cheat_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_cheat_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Validate linked renderer ABI
         run: |
           python3 tools/validate_renderer_abi.py \
-            --build-dir build/NitroSwan-DS-0.7.7-custom.r14 \
+            --build-dir build/NitroSwan-DS-0.7.7-custom.r15-rc1 \
             --objdump /opt/wonderful/toolchain/gcc-arm-none-eabi/bin/arm-none-eabi-objdump
           python3 tools/validate_renderer_abi.py \
-            --build-dir build/NitroSwan-DSi-0.7.7-custom.r14 \
+            --build-dir build/NitroSwan-DSi-0.7.7-custom.r15-rc1 \
             --objdump /opt/wonderful/toolchain/gcc-arm-none-eabi/bin/arm-none-eabi-objdump
 
       - name: Execute linked ARM renderer regressions
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_renderer_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_renderer_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_renderer_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_renderer_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Execute linked ARM sprite visibility regressions
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_character_motion_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_character_motion_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_character_motion_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_character_motion_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Execute linked ARM BG ownership and VBlank interleavings
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_bg_lifetime_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_bg_lifetime_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_bg_lifetime_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_bg_lifetime_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Execute linked ARM DMA quiescence regressions
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_quiesce_dma_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_quiesce_dma_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_quiesce_dma_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_quiesce_dma_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Execute linked ARM 2bpp destination regressions
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_2bpp_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_2bpp_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_2bpp_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_2bpp_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Execute linked ARM palette mode regressions
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_palette_mode_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_palette_mode_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_palette_mode_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_palette_mode_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Verify monochrome writes and dense BG raster replay
         run: |
-          /tmp/nitroswan-validation/bin/python tools/validate_road_raster_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-          /tmp/nitroswan-validation/bin/python tools/validate_road_raster_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_road_raster_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-rc1.elf
+          /tmp/nitroswan-validation/bin/python tools/validate_road_raster_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-rc1.elf
 
       - name: Validate executable headers and embedded banners
         run: |
-          python3 tools/validate_nds.py --ds NitroSwan-DS-0.7.7-custom.r14.nds \
-            --dsi NitroSwan-DSi-0.7.7-custom.r14.nds
+          python3 tools/validate_nds.py --ds NitroSwan-DS-0.7.7-custom.r15-rc1.nds \
+            --dsi NitroSwan-DSi-0.7.7-custom.r15-rc1.nds
+
+      - name: Check PCM, CPU timing and the raster-sync candidate
+        run: |
+          set -eu
+          ds=NitroSwan-DS-0.7.7-custom.r15-rc1
+          dsi=NitroSwan-DSi-0.7.7-custom.r15-rc1
+          py=/tmp/nitroswan-validation/bin/python
+          make -j2 NAME="$ds" RASTER_COMPAT=1 RASTER_STREAM_SYNC=1
+          make -j2 NAME="$dsi" RASTER_COMPAT=1 RASTER_STREAM_SYNC=1 \
+            DSPICO_3DS_BUILD=1 SPECS="$BLOCKSDS/sys/crts/dsi_arm9.specs"
+          for name in "$ds" "$dsi"; do
+            "$py" tools/validate_pcm_runtime.py "build/$name.elf"
+            "$py" tools/validate_scanline_timing.py "build/$name.elf"
+            elf="build/$name-raster-sync.elf"
+            "$py" tools/validate_scanline_timing.py "$elf" --compat --sync
+            for test in pcm rtc nvram cheat renderer character_motion bg_lifetime quiesce_dma 2bpp palette_mode road_raster; do
+              "$py" "tools/validate_${test}_runtime.py" "$elf"
+            done
+          done
+          python3 tools/validate_nds.py --ds "$ds-raster-sync.nds" --dsi "$dsi-raster-sync.nds"
 
       - name: Archive artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: NitroSwan-0.7.7-custom.r14
+          name: NitroSwan-0.7.7-custom.r15-rc1
           path: |
+            *-raster-sync.nds
             History.txt
-            NitroSwan-DS-0.7.7-custom.r14.nds
-            NitroSwan-DSi-0.7.7-custom.r14.nds
+            NitroSwan-DS-0.7.7-custom.r15-rc1.nds
+            NitroSwan-DSi-0.7.7-custom.r15-rc1.nds
             README.md
             WonderWitch.md
             NitroSwan_todo.txt

@@ -111,6 +111,8 @@ class RendererSafetyTests(unittest.TestCase):
         load_start = files.index("bool loadGame(const char *gameName) {")
         load = files[load_start:files.index("void selectGame", load_start)]
         self.assertLess(load.index("paletteRasterPrepareStateRestore();"),
+                        load.index("loadROM("))
+        self.assertLess(load.index("loadROM("),
                         load.index("loadCart();"))
 
     def test_descriptor_never_mixes_oam_tiles_or_bg(self):
@@ -142,13 +144,13 @@ class RendererSafetyTests(unittest.TestCase):
 
     def test_metadata_commit_is_short_and_reset_invalidates_first(self):
         code = (ROOT / "source/ObjTileBuffer.c").read_text(encoding="utf-8")
-        complete = code[code.index("void videoTileBufferFrameComplete"):
+        complete = code[code.index("void *videoTileBufferFrameComplete"):
                         code.index("const void *videoTileBufferVBlank")]
         self.assertIn("enterCriticalSection()", complete)
         self.assertIn("readyFrameSlot = pendingFrameSlot", complete)
         self.assertIn("paletteRasterCommitFrame();", complete)
         self.assertIn("memcpy(slot->oam, completedOam", complete)
-        commit = complete[complete.index("void videoTileBufferFrameCommit"):]
+        commit = complete[complete.index("void videoTileBufferFrameCommit"):complete.index("bool videoTileBufferIsQuiesced")]
         critical = commit[commit.index("const int oldIme"):]
         self.assertNotIn("memcpy", critical)
         reset = code[code.index("void objTileBufferReset"):

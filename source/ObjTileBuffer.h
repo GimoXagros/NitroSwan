@@ -12,8 +12,10 @@ void objTileBufferQuiesce(void);
 void objTileBufferBeginFrame(unsigned int videoMode);
 void objTileBufferRefreshPending(unsigned int line);
 void objTileBufferCompleteStateRestore(unsigned int videoMode);
-void videoTileBufferFrameComplete(const void *completedOam);
-void videoTileBufferFrameCommit(void);
+// Convert the visible tile maps into the returned RAM bank before FrameCommit.
+void *videoTileBufferFrameComplete(const void *completedOam);
+void videoTileBufferPublishMaps(void);
+void videoTileBufferFrameCommit(u32 changedMapBlocks);
 bool videoTileBufferIsQuiesced(void);
 const void *videoTileBufferVBlank(void);
 void videoTileBufferPublishPalette(void);

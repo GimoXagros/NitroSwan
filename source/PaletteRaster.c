@@ -280,16 +280,9 @@ RASTER_HOT void paletteRasterCapturePaletteWrite(unsigned int address) {
 	paletteRasterCapturePaletteWord(address, palette[(address - 0xFE00) >> 1]);
 }
 
-// Memory.s has checked the palette window and callback enable bit. A byte
-// write needs the other byte from RAM; an aligned word already has both.
-RASTER_HOT void paletteRasterCapturePaletteWord(unsigned int address, unsigned int value) {
-	const unsigned int index = (address - 0xFE00) >> 1;
-	// Preserve all 16 bits in guest RAM, but spend delta slots only on RGB12.
-	const u16 rawColor = value & 0x0FFF;
-	const bool changed = index > 0 && index < WS_BG_COLORS && rawColor != previousPalette[index];
-	// Repeated scanline uploads often change only a few colors. A mode
-	// transition or a backdrop write still needs its normal side effects.
-	if (!changed && index != sphinx0.bgColor && directColorPalette()) return;
+// Keep the common redundant upload out of the delta writer's stack frame.
+static RASTER_HOT __attribute__((noinline)) void capturePaletteChange(
+		unsigned int index, u16 rawColor, bool changed) {
 	PaletteDeltaFrame *frame = &frames[captureFrame];
 	if (frame->mono || !canCapturePalette(frame)) return;
 	if (changed) {
@@ -305,6 +298,19 @@ RASTER_HOT void paletteRasterCapturePaletteWord(unsigned int address, unsigned i
 	if (index == sphinx0.bgColor) {
 		captureBackdropWrite();
 	}
+}
+
+// Memory.s has checked the palette window and callback enable bit. A byte
+// write needs the other byte from RAM; an aligned word already has both.
+RASTER_HOT void paletteRasterCapturePaletteWord(unsigned int address, unsigned int value) {
+	const unsigned int index = (address - 0xFE00) >> 1;
+	// Preserve all 16 bits in guest RAM, but spend delta slots only on RGB12.
+	const u16 rawColor = value & 0x0FFF;
+	const bool changed = index > 0 && index < WS_BG_COLORS && rawColor != previousPalette[index];
+	// Repeated scanline uploads often change only a few colors. A mode
+	// transition or a backdrop write still needs its normal side effects.
+	if (!changed && index != sphinx0.bgColor && directColorPalette()) return;
+	capturePaletteChange(index, rawColor, changed);
 }
 
 void wsvVideoRegisterWriteCallback(unsigned int port) {

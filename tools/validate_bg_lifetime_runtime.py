@@ -65,11 +65,17 @@ def validate_sequence(path, mode, ime):
     a.uc.hook_add(UC_HOOK_MEM_WRITE,
                   lambda uc, op, addr, size, value, data: spill_traffic.append(size),
                   begin=SPILL, end=SPILL + BANK - 1)
+    marker_writes = []
+    start = a.address("DIRTYTILES") + (0x200 if mode >= 0xC0 else 0x100)
+    a.uc.hook_add(UC_HOOK_MEM_WRITE,
+                  lambda uc, op, addr, size, value, data: marker_writes.append((addr, size)),
+                  begin=start, end=start + (1024 if mode >= 0xC0 else 256) - 1)
     last = None
     for index in range(7):
         active = display(a)
         protected = bank(a, active)
         color = mode >= 0xC0
+        visible_obj = bank(a, 0x06400000)
         mask = {0: 0x44, 0x80: 0x44, 0xC0: 0x20, 0xE0: 0x10}[mode]
         dirty = a.address("DIRTYTILES") + (0x200 if color else 0x100)
         count = 1024 if color else 256
@@ -82,8 +88,14 @@ def validate_sequence(path, mode, ime):
             a.uc.mem_write(raw + 32 * group, bytes([index * 31 + 1]) * 32)
         writes.clear()
         spill_traffic.clear()
+        marker_writes.clear()
         invoke(a, "newFrame")
+        # Unchanged marker words should not be written back during decode.
+        expected = [] if index == 5 else [(dirty + (group & ~3), 4)]
+        assert marker_writes == expected, (mode, index, len(marker_writes), expected)
         assert display(a) == active and bank(a, active) == protected, (mode, index)
+        if not color:
+            assert bank(a, 0x06400000) == visible_obj
         assert all(addr == IME for addr, size in writes), writes[:5]
         assert a.read(IME) == ime
         here = BG + a.read(a.address("wsvBgTileOffset"), 2)
@@ -118,10 +130,15 @@ def validate_sequence(path, mode, ime):
             for _ in range(2):
                 a.call("videoTileBufferVBlank")
                 assert display(a) == SPILL and bank(a, SPILL) == last
+                if not color:
+                    assert bank(a, 0x06400000) == last
         complete(a)
         if index not in (1, 2):
             a.call("videoTileBufferVBlank")
             assert bank(a, display(a)) == current
+            if not color:
+                assert bank(a, 0x06400000) == current
+                assert a.read(a.address("objPublishBytesHostFrame")) == (0 if index == 5 else 1024)
         assert all(
             addr == IME or (addr in (CNT, CNT + 2) and size == 2)
             for addr, size in writes
@@ -254,10 +271,211 @@ def interrupt_copy(path, partial):
     assert a.read(display(a)) == 0x33333333
 
 
+def sparse_obj(path, mode):
+    """Skipped refreshes must retain both disjoint edits, not copy all 512 tiles."""
+    a = setup(path)
+    a.stub("wsvUpdateIcons")
+    a.write(a.address("sphinx0") + a.address("wsvVideoMode"), mode, 1)
+    obj = 0x06400000
+    raw = a.address("wsRAM") + 0x4000
+    dirty = a.address("DIRTYTILES") + 0x200
+    invoke(a, "newFrame")
+    complete(a)
+    a.call("videoTileBufferVBlank")
+    old = bytes(a.uc.mem_read(obj, 16384))
+    expected = bytearray(old)
+    snapshots = a.address("wsvObjTileSnapshots")
+    seeded = []
+    a.uc.hook_add(UC_HOOK_MEM_WRITE,
+                  lambda uc, op, addr, size, value, data: seeded.append(size),
+                  begin=snapshots, end=snapshots + 32767)
+    for tile, value in ((0, 1), (511, 2)):
+        data = bytes([value * 17]) * 32 if mode == 0xE0 else bytes(
+            0xff if value & (1 << plane) else 0 for plane in range(4)) * 8
+        a.uc.mem_write(raw + tile * 32, data)
+        a.write(dirty + tile, 0, 1)
+        seeded.clear()
+        total = a.read(a.address("objTotalBytes"), 8)
+        invoke(a, "newFrame")
+        if tile == 511:
+            # Only the preceding edit is missing; decode the new tile separately.
+            assert sum(seeded) == 1024 + 32, (mode, sum(seeded))
+            assert a.read(a.address("objSeedBytesFrame")) == 1024
+            assert a.read(a.address("objTotalBytes"), 8) - total == 1024
+        complete(a)
+        expected[tile * 32:tile * 32 + 32] = bytes([value * 17]) * 32
+        if tile == 0:
+            # A clean frame does not swap or cancel the outstanding seed.
+            invoke(a, "newFrame")
+            assert a.read(a.address("objSeedBytesFrame")) == 0
+            complete(a)
+    assert a.uc.mem_read(obj, 16384) == old
+    traffic = []
+    a.uc.hook_add(UC_HOOK_MEM_WRITE,
+                  lambda uc, op, addr, size, value, data: traffic.append(size),
+                  begin=obj, end=obj + 32767)
+    a.call("videoTileBufferVBlank")
+    assert a.uc.mem_read(obj, 16384) == expected
+    assert 0 < sum(traffic) <= 2048, sum(traffic)
+    assert sum(traffic) == a.read(a.address("objPublishBytesHostFrame"))
+    traffic.clear()
+    a.call("videoTileBufferVBlank")
+    assert not traffic
+    if mode == 0xE0:
+        # A late upload can target a different block from the line-zero decode.
+        spx = a.address("sphinx0")
+        a.write(spx + a.address("wsvLatchedSprCnt"), 1, 1)
+        a.write(spx + a.address("wsvSpriteRAM"), (48 << 16) | 32)
+        a.write(dirty, 0, 1)
+        invoke(a, "newFrame")
+        a.uc.mem_write(raw + 1024, b"\x23" * 32)
+        a.write(dirty + 32, 0, 1)
+        a.call("objTileBufferRefreshPending", 40)
+        complete(a)
+        assert not traffic
+        a.call("videoTileBufferVBlank")
+        expected[1024:1056] = b"\x32" * 32
+        assert a.uc.mem_read(obj, 16384) == expected and sum(traffic) == 2048
+        # A late decode must reach the next build bank before the next upload.
+        a.write(dirty + 32, 0x10, 1)
+        a.write(dirty + 511, 0, 1)
+        invoke(a, "newFrame")
+        offset = a.read(a.address("wsvObjTileOffset"), 2) * 32
+        assert a.uc.mem_read(snapshots + offset, 16384) == expected
+        assert a.read(a.address("objSeedBytesFrame")) == 2048
+
+
+def restored_late_seed(path):
+    # Restore marks all 32 BG blocks. A late OBJ bank swap must only retain
+    # the 16 blocks of its own bank, even before the first line-zero decode.
+    a = setup(path)
+    a.stub("wsvUpdateIcons")
+    spx = a.address("sphinx0")
+    a.write(spx + a.address("wsvVideoMode"), 0xE0, 1)
+    a.write(spx + a.address("wsvLatchedSprCnt"), 1, 1)
+    a.write(spx + a.address("wsvSpriteRAM"), (48 << 16) | 511)
+    a.call("objTileBufferCompleteStateRestore", 0xE0)
+    complete(a)
+    a.call("objTileBufferRefreshPending", 40)
+    complete(a)
+    assert a.read(a.address("wsvObjTileOffset"), 2) == 512
+    invoke(a, "newFrame")
+    assert a.read(a.address("objSeedBytesFrame")) == 16384
+
+
+def frame_commit(path):
+    """At the first IRQ opportunity after commit all three DMA sources must agree."""
+    for entry in ("gfxEndFrame", "gfxRebuildRendererState"):
+        a = setup(path)
+        a.stub("updateSlowIO")
+        expected = bytes(a.uc.mem_read(a.address("tmpOamBuffer"), 12))
+        dma = a.address("dmaOamBuffer")
+        ptr = a.address("paletteRasterBeginFrame") & ~1
+        before = []
+        writes = []
+        a.uc.hook_add(UC_HOOK_CODE, lambda *args: before.append(
+            (a.read(IME), bytes(a.uc.mem_read(dma, 12)))), begin=ptr, end=ptr)
+        a.uc.hook_add(UC_HOOK_MEM_WRITE, lambda *args: writes.append(a.read(IME)),
+                      begin=dma, end=dma + 11)
+        invoke(a, entry)
+        assert before == [(1, expected)] and writes and not any(writes), (entry, before, expected, writes)
+
+
+def map_lifetime(path, mode):
+    """A guest VBlank HUD write must not leak into the finished scanout."""
+    a = setup(path)
+    for symbol in ("calculateFPS", "updateSlowIO"):
+        a.stub(symbol)
+    ram = a.address("wsRAM")
+    sphinx = a.address("sphinx0")
+    a.write(sphinx + a.address("wsvVideoMode"), mode, 1)
+    scroll = a.read(sphinx + a.address("scrollBuff"))
+    # Two maps per layer. The top HUD uses maps 0/1, lower rows use 2/3.
+    for y in range(144):
+        a.write(scroll + 8 * y + 1, 0x10 if y < 32 else 0x32, 1)
+
+    def put(n):
+        for i in range(4):
+            a.write(ram + i * 2048 + 82, n + i, 2)
+            a.write(a.address("DIRTYTILES") + i * 64 + 2, 0, 2)
+
+    def present(n):
+        a.call("vblIrqHandler", a.call("videoTileBufferVBlank"))
+        actual = [a.read(0x06000000 + i * 2048 + 82, 2) for i in range(4)]
+        assert actual == [n, n + 2, n + 1, n + 3], (mode, n, actual)
+
+    put(11)
+    invoke(a, "gfxEndFrame")
+    put(21)
+    present(11)
+    present(11)
+    traffic = []
+    a.uc.hook_add(UC_HOOK_MEM_WRITE,
+                  lambda uc, op, addr, size, value, data: traffic.append(size),
+                  begin=0x06000000, end=0x06001FFF)
+    invoke(a, "gfxEndFrame")
+    assert not traffic
+    put(31)
+    invoke(a, "gfxEndFrame")
+    put(41)
+    present(31)
+    assert 0 < sum(traffic) <= 4 * 256, sum(traffic)
+    invoke(a, "gfxRebuildRendererState")
+    put(51)
+    present(41)
+    invoke(a, "gfxEndFrame")
+    present(51)
+    traffic.clear()
+    invoke(a, "gfxEndFrame")
+    present(51)
+    assert not traffic
+    a.write(scroll + 1, 0x32, 1)
+    invoke(a, "gfxEndFrame")
+    a.call("vblIrqHandler", a.call("videoTileBufferVBlank"))
+    assert [a.read(0x06000000 + i * 2048 + 82, 2) for i in range(4)] == [53, 51, 54, 52]
+
+    # Disjoint writes on two guest frames must both survive a skipped VBlank.
+    for pos, value in ((82, 61), (1990, 71)):
+        a.write(ram + pos, value, 2)
+        a.write(a.address("DIRTYTILES") + pos // 32, 0, 1)
+        invoke(a, "gfxEndFrame")
+    a.call("vblIrqHandler", a.call("videoTileBufferVBlank"))
+    assert a.read(0x06000800 + 82, 2) == 61
+    assert a.read(0x06000800 + 1990, 2) == 71
+
+    # Interrupt after conversion, before the next commit: only the older
+    # completed bank may be consumed, and its tags must not be lost.
+    a.write(scroll + 1, 0x10, 1)
+    put(81)
+    invoke(a, "gfxEndFrame")
+    put(91)
+    target = a.call("videoTileBufferFrameComplete", a.SCRATCH)
+    changed = invoke(a, "wsvConvertTileMaps", target)
+    assert changed == 0x01010101, hex(changed)
+    present(81)
+    a.call("videoTileBufferFrameCommit", changed)
+    present(91)
+    # A clean conversion reports no work; verify opposite ends and both
+    # interior slots with the last dirty block in the high bit.
+    assert invoke(a, "wsvConvertTileMaps", target) == 0
+    for page, block in ((0, 0), (2, 2), (1, 5), (3, 7)):
+        a.write(a.address("DIRTYTILES") + page * 64 + block * 8 + 7, 0, 1)
+    assert invoke(a, "wsvConvertTileMaps", target) == 0x80200401
+
+
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("Run without -O to enable assertions")
     target = Path(sys.argv[1])
+    for mode in (0xC0, 0xE0):
+        sparse_obj(target, mode)
+    restored_late_seed(target)
+    print("PASS sparse color OBJ transfers over skipped VBlank")
+    frame_commit(target)
+    print("PASS scroll, window and OAM rotation inside frame commit")
+    for mode in (0, 0x80, 0xC0, 0xE0):
+        map_lifetime(target, mode)
+    print("PASS completed BG/FG maps across late writes, skips, repeats and restore")
     for video_mode in (0, 0x80, 0xC0, 0xE0):
         for initial_ime in (0, 1):
             validate_sequence(target, video_mode, initial_ime)

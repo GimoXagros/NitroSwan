@@ -178,12 +178,15 @@ def lifecycle(path, mode):
     arm.call('videoTileBufferFrameCommit')
     restored = arm.call('videoTileBufferVBlank')
     generation = arm.read(arm.address('publishedFrameGeneration'))
+    # A full 2bpp refresh publishes the opaque AND transparent halves.
+    expected = 16384 if mode & 0xC0 == 0xC0 else 32768
+    restored_bytes = arm.read(arm.address('objPublishBytesHostFrame'))
     return {'case': f'buffer-lifecycle-mode-{mode:02x}', 'obj_publish_bytes': copied,
             'obj_counted_bytes': counted, 'bg_seed_bytes': bg_seed,
             'repeat_obj_publish_bytes': repeated_bytes,
             'pass': first != 0 and first == repeated and quiesced == 1 and stale == 0
             and restored != 0 and generation == 1 and repeated_bytes == 0
-            and copied == (16384 if mode & 0xC0 == 0xC0 else 0)}
+            and copied == restored_bytes == expected and counted >= copied}
 
 
 def quiesced_input(path):

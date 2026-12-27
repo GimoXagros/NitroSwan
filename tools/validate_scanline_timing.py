@@ -79,6 +79,20 @@ def check(path, compat, sync):
         else:
             assert state[-1][0] == (0xBB if op == 0xE6 else 0xAABB, 0x10)
     check_stream(path, sync)
+    arm = ArmImage(path)
+    chip = arm.address("sphinx0")
+    end = arm.address("__itcm_end")
+    assert chip % 8 == 0 and arm.address("__itcm_start") <= chip
+    assert chip + arm.address("sphinxSize") <= end <= arm.address("__itcm_start") + 0x8000
+    # A state from another layout must resume at this ELF's handler slot.
+    for name in ("clearDirtyTiles", "drawFrameGfx", "reBankSwitchAll", "setBootRomOverlay"):
+        arm.stub(name)
+    table = arm.address("lineStateTable")
+    for index, line in enumerate((0, 143, 144, 145, 159, 157, 201)):
+        arm.write(arm.SCRATCH + arm.address("nextLineChange"), line)
+        arm.write(arm.SCRATCH + arm.address("lineState"), 0x02008668)
+        arm.call("sphinxLoadState", chip, arm.SCRATCH)
+        assert arm.read(chip + arm.address("lineState")) == table + min(index, 4) * 8 + 4
     print("PASS REP MOVSW, restart, IN/OUT, PC, flags, stack, stream service; compatibility:", compat)
 
 

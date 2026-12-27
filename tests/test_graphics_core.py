@@ -219,11 +219,17 @@ class GraphicsCoreTests(unittest.TestCase):
         self.assertIn("gfxPrepareSprites();", obj)
         prepare = gfx[gfx.index("gfxPrepareSprites:"):gfx.index("gfxRebuildRendererState:")]
         self.assertIn("bl wsvConvertSprites", prepare)
-        self.assertNotIn("bl wsvConvertTileMaps", frame)
-        self.assertIn("bl videoTileBufferFrameComplete", frame)
+        restore = gfx[gfx.index("gfxRebuildRendererState:"):gfx.index("gfxEndFrame:")]
+        for capture in (restore, frame):
+            self.assertLess(capture.index("bl videoTileBufferFrameComplete"),
+                            capture.index("bl wsvConvertTileMaps"))
+            self.assertLess(capture.index("bl wsvConvertTileMaps"),
+                            capture.index("bl videoTileBufferFrameCommit"))
+            self.assertNotIn("mov r0,#BG_GFX", capture)
         vblank = gfx[gfx.index("vblIrqHandler:"):gfx.index("copyWindowValues:")]
-        self.assertIn("mov r0,#BG_GFX", vblank)
-        self.assertIn("bl wsvConvertTileMaps", vblank)
+        self.assertNotIn("bl wsvConvertTileMaps", vblank)
+        self.assertIn("bl videoTileBufferPublishMaps", vblank)
+        self.assertIn("memcpy((u16 *)BG_GFX + offset, source + offset", obj)
         self.assertNotIn("MapBuffer", gfx)
         self.assertNotIn("MAP_BUFFER", gfx)
         self.assertIn("drawFrameGfxAtVBlank", video)

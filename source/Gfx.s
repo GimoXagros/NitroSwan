@@ -32,6 +32,7 @@
 	.global gfxRefresh
 	.global gfxPrepareSprites
 	.global gfxRebuildRendererState
+	.global gfxRotateBuffers
 	.global gfxEndFrame
 	.global vblIrqHandler
 	.global v30ReadPort
@@ -499,7 +500,7 @@ doColorShutDown:
 updateLCDRefresh:
 	.type updateLCDRefresh STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	ldrb r0,[spxptr,#wsvTotalLines]
 	b wsvRefW
 ;@----------------------------------------------------------------------------
@@ -614,15 +615,7 @@ hz75Loop:
 	strh r1,[r6,#REG_VCOUNT]
 exit75Hz:
 
-	ldrb r0,frameDone
-	cmp r0,#0
-	beq nothingNew
-	adr spxptr,sphinx0
-	mov r0,#BG_GFX
-	bl wsvConvertTileMaps
-	mov r0,#0
-	strb r0,frameDone
-nothingNew:
+	bl videoTileBufferPublishMaps
 
 	ldmfd sp!,{r4-r6,pc}
 
@@ -676,7 +669,7 @@ setWindowLoop:
 gfxRefresh:					;@ Called from C when changing scaling.
 	.type gfxRefresh STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	stmfd sp!,{lr}				;@ Normalize direct C entry to nested SP mod 8.
 	bl gfxPrepareSprites		;@ Explicit live refresh must fill the current temp buffer.
 	bl gfxEndFrame
@@ -691,10 +684,19 @@ gfxPrepareSprites:			;@ C entry: capture the latch visible at frame start.
 	bl wsvConvertSprites
 	ldmfd sp!,{r4,pc}
 ;@----------------------------------------------------------------------------
+gfxRotateBuffers:			;@ Called with IME masked during frame commit.
+	.type gfxRotateBuffers STT_FUNC
+	stmfd sp!,{r4-r8,lr}
+	adr r0,tmpOamBuffer
+	ldmia r0,{r1-r8,lr}
+	stmia r0!,{r7,r8,lr}
+	stmia r0,{r1-r6}
+	ldmfd sp!,{r4-r8,pc}
+;@----------------------------------------------------------------------------
 gfxRebuildRendererState:		;@ Rebuild restored host state without advancing WS time.
 	.type gfxRebuildRendererState STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	stmfd sp!,{r4-r10,lr}		;@ Direct C entry remains 8-byte aligned.
 
 	ldr r0,tmpScroll
@@ -707,15 +709,15 @@ gfxRebuildRendererState:		;@ Rebuild restored host state without advancing WS ti
 	ldr r0,tmpOamBuffer
 	stmfd sp!,{spxptr,lr}
 	bl videoTileBufferFrameComplete
+	ldr spxptr,[sp]
+	bl wsvConvertTileMaps
+	mov r4,r0
 	bl paletteRasterFrameComplete
+	mov r0,r4
 	bl videoTileBufferFrameCommit
 	bl paletteRasterBeginFrame
 	ldmfd sp!,{spxptr,lr}
 
-	adr r0,tmpOamBuffer
-	ldmia r0,{r1-r8,lr}
-	stmia r0!,{r7,r8,lr}
-	stmia r0,{r1-r6}
 	;@ Restore can resume after line zero. Seed the newly rotated build OAM now,
 	;@ while the restored latch is intact, before any later sprite-table latch.
 	bl gfxPrepareSprites
@@ -736,19 +738,16 @@ gfxEndFrame:				;@ Called just after screen end (line 144)	(r0-r3 safe to use)
 	ldr r0,tmpOamBuffer			;@ Pair this completed OAM with its tile bank.
 	stmfd sp!,{spxptr,lr}			;@ C may clobber r12/spxptr.
 	bl videoTileBufferFrameComplete
+	ldr spxptr,[sp]				;@ Capture before guest VBlank rewrites the HUD.
+	bl wsvConvertTileMaps
+	mov r4,r0					;@ Callee-saved map block mask for this commit.
 	bl paletteRasterFrameComplete
+	mov r0,r4
 	bl videoTileBufferFrameCommit
 	bl paletteRasterBeginFrame
 	ldmfd sp!,{spxptr,lr}
 ;@--------------------------
 
-	adr r0,tmpOamBuffer
-	ldmia r0,{r1-r8,lr}
-	stmia r0!,{r7,r8,lr}
-	stmia r0,{r1-r6}
-
-	mov r0,#1
-	strb r0,frameDone
 	bl updateSlowIO				;@ Battery level/RTC/Alarm
 
 	ldr r1,=fpsValue
@@ -782,85 +781,92 @@ gFlicker:		.byte 1
 gTwitch:		.byte 0
 
 gGfxMask:		.byte 0
-frameDone:		.byte 0
-				.byte 0,0
+				.space 3
 ;@----------------------------------------------------------------------------
 v30ReadPort:
 	.type v30ReadPort STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvRead
 ;@----------------------------------------------------------------------------
 v30ReadPort16:
 	.type v30ReadPort16 STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvRead16
 ;@----------------------------------------------------------------------------
 v30WritePort:
 	.type v30WritePort STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvWrite
 ;@----------------------------------------------------------------------------
 v30WritePort16:
 	.type v30WritePort16 STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvWrite16
 ;@----------------------------------------------------------------------------
 pushVolumeButton:
 	.type pushVolumeButton STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvPushVolumeButton
 ;@----------------------------------------------------------------------------
 getHeadphones:				;@ out r0 = on/off
 	.type getHeadphones STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvGetHeadphones
 ;@----------------------------------------------------------------------------
 setHeadphones:				;@ r0 = on/off
 	.type setHeadphones STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvSetHeadphones
 ;@----------------------------------------------------------------------------
 setLowBattery:				;@ r0 = on/off
 	.type setLowBattery STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvSetLowBattery
 ;@----------------------------------------------------------------------------
 setSerialByteIn:
 	.type setSerialByteIn STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvSetSerialByteIn
 ;@----------------------------------------------------------------------------
 setInterruptExternal:		;@ r0=irq state
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvSetInterruptExternal
 ;@----------------------------------------------------------------------------
 getInterruptVector:
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvGetInterruptVector
 ;@----------------------------------------------------------------------------
 setBusStatus:
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvHandleHalt
 ;@----------------------------------------------------------------------------
 setPowerOff:
 	.type setPowerOff STT_FUNC
 ;@----------------------------------------------------------------------------
-	adr spxptr,sphinx0
+	ldr spxptr,=sphinx0
 	b wsvSetPowerOff
+#ifdef NDS
+	;@ CPU-only chip state; DS DMA uses separate display buffers.
+	.pushsection .itcm.data.sphinx0, "aw", %progbits
+	.balign 8
+#endif
 sphinx0:
 	.space sphinxSize
+#ifdef NDS
+	.popsection
+#endif
 ;@----------------------------------------------------------------------------
 
 gfxState:

@@ -14,6 +14,7 @@
 #include "Cart.h"
 #include "cpu.h"
 #include "Gfx.h"
+#include "Sound.h"
 #include "io.h"
 #include "Memory.h"
 #include "InternalEEPROM.h"
@@ -577,6 +578,12 @@ void clearIntEeproms() {
 //---------------------------------------------------------------------------------
 bool loadGame(const char *gameName) {
 	if (gameName) {
+		// Pausing the guest does not stop VBlank from rearming HBlank DMA.
+		paletteRasterPrepareStateRestore();
+		soundSetMuteChip();
+		// Even a failed read can overwrite part of the previous cartridge.
+		gameInserted = false;
+		powerIsOn = false;
 		dspicoRomCacheDisable();
 		cls(0);
 		drawText(tr("     Please wait, loading."), 11, 0);
@@ -621,10 +628,6 @@ bool loadGame(const char *gameName) {
 		}
 
 		if (gRomSize) {
-			// The loader has already overwritten the previous cartridge. Never
-			// run it or autosave its data under a rejected image's filename.
-			gameInserted = false;
-			powerIsOn = false;
 			if (gRomSize < sizeof(WsHeader) || gRomSize > maxSize) {
 				infoOutput("Invalid ROM size.");
 				gRomSize = 0;
@@ -649,13 +652,10 @@ bool loadGame(const char *gameName) {
 #ifdef DSPICO_LAUNCH_DIAGNOSTIC
 			drawText("D4b machine ready", 14, 0);
 #endif
-			paletteRasterPrepareStateRestore();
-#ifdef DSPICO_LAUNCH_DIAGNOSTIC
-			drawText("D4c renderer stopped", 14, 0);
-#endif
 			loadCart();
 			if (!cartStorageFits()) {
 				infoOutput("Unsupported save size.");
+				gRomSize = 0;
 				return true;
 			}
 			// A new cartridge starts like a cold boot, even without a save file.

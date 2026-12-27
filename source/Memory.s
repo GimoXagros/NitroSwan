@@ -362,9 +362,10 @@ monoRamWriteGuardW:
 	mov r3,r0,lsr#12
 	strh r1,[r2,r3]
 	add r3,r2,#0x10000			;@ Size of wsRAM, ptr to DIRTYTILES.
-	strb r0,[r3,r0,lsr#17]
-	;@ r1 still holds the complete word. Keep RAM/dirty writes unconditional.
+	;@ Maps end at $7FFF and tiles at $BFFF. Palette uploads still write
+	;@ all 16 bits above, but no decoder reads their dirty markers.
 	cmp r0,#0x0FE00000
+	strbcc r0,[r3,r0,lsr#17]
 	bxcc lr
 	ldr r2,=wsvVideoWriteCallbackEnabled
 	ldrb r2,[r2]

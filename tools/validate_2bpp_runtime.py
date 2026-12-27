@@ -69,10 +69,11 @@ def conversion(path, mode, offset, sparse):
     arm.uc.mem_write(arm.address('wsRAM') + 0x2000, source)
     arm.uc.mem_write(arm.address('DIRTYTILES') + 0x100, bytes(dirty))
     arm.set('wsvBgTileOffset', offset, 2)
-    arm.set('wsvObjTileOffset', 512, 2)  # 2bpp still uses fixed OBJ destinations.
+    arm.set('wsvObjTileOffset', 512, 2)  # Must not affect either decoded BG half.
     bg = bytearray(b'\xA5' * REGION_SIZE)
     obj = bytearray(b'\x5A' * REGION_SIZE)
-    apply_expected(bg, obj, offset, source, groups)
+    # Decoding can overlap scanout; even sparse updates must leave live OBJ alone.
+    apply_expected(bg, bytearray(obj), offset, source, groups)
     arm.call('transferVRAM4Planar')
     errors = compare(arm, bg, obj)
     clean = bytes(arm.uc.mem_read(arm.address('DIRTYTILES') + 0x100, 256)) == b'\x44' * 256
@@ -98,17 +99,20 @@ def lifecycle(path, mode):
         offset = previous_offset ^ 0x8000 if groups else previous_offset
         if groups:
             bg[offset:offset + 0x8000] = bg[previous_offset:previous_offset + 0x8000]
+        visible = bytes(obj)
         apply_expected(bg, obj, offset, source, groups)
         arm.call('objTileBufferBeginFrame', mode)
         arm.call('transferVRAM4Planar')
         arm.call('videoTileBufferFrameComplete', arm.SCRATCH)
         arm.call('videoTileBufferFrameCommit')
+        stable = bytes(arm.uc.mem_read(OBJ, REGION_SIZE)) == visible
         arm.call('videoTileBufferVBlank')
         arm.call('videoTileBufferVBlank')  # repeated refresh without guest work
         errors = compare(arm, bg, obj)
         selected = (arm.read(0x04000008, 2) >> 2) & 15
         frames.append({'frame': index, 'regions': errors, 'selected_char_base': selected,
-                       'pass': selected == 2 + (offset >> 14)
+                       'stable_before_vblank': stable,
+                       'pass': stable and selected == 2 + (offset >> 14)
                        and all(e['wrong_bytes'] == 0 for e in errors.values())})
         previous_offset = offset
     return {'case': f'2bpp-dirty-clean-publication-{mode:02x}', 'frames': frames,

@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
+from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_PC, UC_ARM_REG_LR
 from validate_renderer_runtime import ArmImage
 
 
@@ -83,6 +84,49 @@ def quiesce(path, entry, ime):
     return result
 
 
+def failed_switch(path):
+    """A short read can already have overwritten the live cartridge."""
+    arm = ArmImage(path)
+    for fn in ('scanKeys', 'calculateFPS', 'cls', 'tr', 'drawText', 'cartRamInit'):
+        arm.stub(fn)  # DETECT_RAM is zero in r0, i.e. no expansion.
+    arm.set('rendererQuiesced', 0, 1)
+    arm.set('gameInserted', 1, 1)
+    arm.set('powerIsOn', 1, 1)
+    arm.set('allocatedRomMem', arm.SCRATCH)
+    arm.set('allocatedRomMemSize', 0x200000)
+    arm.set('gRomSize', 0x100000)
+    arm.set('muteSoundChip', 0, 1)
+    arm.write(IME, 1)
+    arm.call('myVblank')
+    armed = [arm.read(DMA0), arm.read(DMA3)]
+    assert armed == [0x96600002, 0x96600003]
+    assert arm.call('loadGame', 0) == 1  # Cancel must leave the live game intact.
+    assert [arm.read(DMA0), arm.read(DMA3)] == armed
+    assert arm.read(arm.address('gameInserted'), 1) == 1
+    assert arm.read(arm.address('muteSoundChip'), 1) == 0
+
+    observed = []
+    def fail_read(uc, pc, size, data):
+        observed.append([arm.read(DMA0), arm.read(DMA3), arm.read(IME)])
+        assert arm.read(arm.address('muteSoundChip'), 1) == 1
+        arm.write(arm.SCRATCH, 0xBAD0BAD0)
+        uc.reg_write(UC_ARM_REG_R0, 0)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    pc = arm.address('loadROM') & ~1
+    arm.uc.hook_add(UC_HOOK_CODE, fail_read, begin=pc, end=pc)
+    assert arm.call('loadGame', arm.SCRATCH + 64) == 1
+    assert arm.read(arm.address('gRomSize')) == 0
+    arm.call('resetGame')  # Reset must not boot a partially overwritten image.
+    arm.call('myVblank')
+    assert len(observed) == 1
+    d0, d3, ime = observed[0]
+    inactive = not any(arm.read(arm.address(k), 1) for k in ('gameInserted', 'powerIsOn'))
+    return {'case': 'failed-switch', 'at_read': [hex(d0), hex(d3)], 'inactive': inactive,
+            'pass': inactive and ime == 1 and not (
+                (d0 | d3 | arm.read(DMA0) | arm.read(DMA3)) & ENABLE)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('elf', type=Path)
@@ -91,6 +135,7 @@ def main():
                for entry in ('objTileBufferReset',
                              'paletteRasterPrepareStateRestore')
                for ime in (0, 1)]
+    results.append(failed_switch(args.elf))
     print(json.dumps({'evidence': 'linked ARM instructions, synthetic MMIO only',
                       'elf_sha256': hashlib.sha256(args.elf.read_bytes()).hexdigest(),
                       'results': results}, indent=2))

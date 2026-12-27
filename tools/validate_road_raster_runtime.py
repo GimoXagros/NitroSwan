@@ -334,7 +334,14 @@ def palette_words(path):
     store('dmaWriteMem20W', 0xFE82, 0x4321)
     assert frame_reads
     frame_reads.clear()
+    # A duplicate RGB12 upload only needs the four-word assembly bridge.
+    sp = arm.uc.reg_read(UC_ARM_REG_SP)
+    spills = []
+    hook = arm.uc.hook_add(UC_HOOK_MEM_WRITE, lambda uc, op, addr, size, val, data:
+                           spills.append(sp - addr), begin=sp - 1024, end=sp - 17)
     store('dmaWriteMem20W', 0xFE82, 0x4321)
+    arm.uc.hook_del(hook)
+    assert not spills, spills
     assert not frame_reads, frame_reads
     store('cpuWriteMem20W', 0xFE82, 0xABCD4321)
     assert arm.read(pal + 130, 2) == 0x4321
@@ -353,6 +360,16 @@ def palette_words(path):
     arm.call('paletteRasterVBlank')
     arm.call('paletteRasterVCountIrq')
     assert arm.read(0x05000082, 2) == 0x1521
+    # A palette upload must store the whole word, but cannot dirty a map
+    # or tile. Keep invalidation for the last real tile and adjacent RAM.
+    dirty = arm.address('DIRTYTILES')
+    for symbol in ('cpuWriteMem20W', 'dmaWriteMem20W'):
+        for address in (0x0000, 0x7FFE, 0xBFFE, 0xFDFE, 0xFE00, 0xFEFE, 0xFFFE):
+            marker = dirty + (address >> 5)
+            arm.write(marker, 0xA5, 1)
+            store(symbol, address, 0xFB56)
+            assert arm.read(ram + address, 2) == 0xFB56
+            assert arm.read(marker, 1) == (0 if address < 0xFE00 else 0xA5), (symbol, hex(address))
     # An identical write in a different video mode must still invalidate replay.
     arm.call('paletteRasterBeginFrame')
     store('dmaWriteMem20W', 0xFE82, 0x352)

@@ -81,6 +81,16 @@ static volatile int pendingFrameSlot = -1;
 static volatile int readyFrameSlot;
 static volatile int activeFrameSlot;
 
+// Sphinx skips clean rows and uses the low 11 destination bits as row counters.
+static u16 tileMaps[2][4 * 32 * 32] __attribute__((aligned(2048)));
+static unsigned int mapBank;
+static const u16 *volatile readyMaps;
+static volatile u32 readyMapBlocks;
+static u32 objBlocks;
+// RAM banks alternate on decode, not on VBlank. Clean frames keep this mask.
+static u32 objBankDifferences;
+static volatile u32 readyObjBlocks;
+
 static void addObjTransferBytes(u32 bytes) {
 	const int oldIme = enterCriticalSection();
 	objTotalBytes += bytes;
@@ -200,14 +210,15 @@ static void prepareBgBank(u32 changes) {
 	bgBufferSwapCount++;
 }
 
-static void seedObjBank(unsigned int sourceOffset, unsigned int destinationOffset) {
-	const void *source = wsvObjTileSnapshots + sourceOffset * OBJ_TILE_BYTES;
-	void *destination = wsvObjTileSnapshots + destinationOffset * OBJ_TILE_BYTES;
-
-	// A 60 Hz host slice can finish one 75 Hz WS frame and begin the next before
-	// VBlank. Keep both build generations in main RAM so neither can overwrite
-	// the OBJ VRAM generation still being scanned out. Clean frames do not copy.
-	memcpy(destination, source, OBJ_BANK_BYTES);
+static u32 copyObjBlocks(u8 *destination, const u8 *source, u32 blocks) {
+	u32 bytes = 0;
+	while (blocks) {
+		unsigned offset = __builtin_ctz(blocks) * BG_BLOCK_BYTES;
+		memcpy(destination + offset, source + offset, BG_BLOCK_BYTES);
+		bytes += BG_BLOCK_BYTES;
+		blocks &= blocks - 1;
+	}
+	return bytes;
 }
 
 void objTileBufferQuiesce(void) {
@@ -226,6 +237,10 @@ void objTileBufferQuiesce(void) {
 	activeFrameSlot = -1;
 	publishedFrameGeneration = 0;
 	publishedOamSource = NULL;
+	readyMaps = NULL;
+	readyMapBlocks = 0;
+	objBlocks = 0;
+	readyObjBlocks = 0;
 	leaveCriticalSection(oldIme);
 }
 
@@ -278,6 +293,7 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 
 	const u8 format = videoMode & 0xE0;
 	if (!modeInitialized || format != previousFormat) {
+		objBankDifferences = 0xFFFF;
 		bgBankDifferences = UINT32_MAX;
 		bgSnapshotDifferences = UINT32_MAX;
 		if (modeInitialized) {
@@ -313,11 +329,13 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 	}
 
 	if (!color4bpp) {
+		objBlocks = changes;
 		objSnapshotEnabled = false;
 		wsvObjTileOffset = 0;
 		return;
 	}
 	objSnapshotEnabled = true;
+	objBlocks = changes & 0xFFFF;
 
 	// The first half of the 4bpp BG scan covers exactly the OBJ markers.
 	unsigned int converted = 0;
@@ -336,9 +354,17 @@ void objTileBufferBeginFrame(unsigned int videoMode) {
 static void beginObjGeneration(void) {
 	const unsigned int sourceOffset = wsvObjTileOffset;
 	const unsigned int destinationOffset = sourceOffset ^ 0x200;
-	seedObjBank(sourceOffset, destinationOffset);
-	objSeedBytesFrame = OBJ_BANK_BYTES;
-	addObjTransferBytes(OBJ_BANK_BYTES);
+	const u8 *source = wsvObjTileSnapshots + sourceOffset * OBJ_TILE_BYTES;
+	u8 *destination = wsvObjTileSnapshots + destinationOffset * OBJ_TILE_BYTES;
+	// Seed only what the previous decode changed. Clean frames do not copy.
+	if (objBankDifferences == 0xFFFF) {
+		memcpy(destination, source, OBJ_BANK_BYTES);
+		objSeedBytesFrame = OBJ_BANK_BYTES;
+	} else {
+		objSeedBytesFrame = copyObjBlocks(destination, source, objBankDifferences);
+	}
+	objBankDifferences = objBlocks & 0xFFFF; // Restore also marks the upper BG half.
+	addObjTransferBytes(objSeedBytesFrame);
 	if (objSeedBytesFrame > objSeedBytesMaximum) {
 		objSeedBytesMaximum = objSeedBytesFrame;
 	}
@@ -383,6 +409,8 @@ void objTileBufferRefreshPending(unsigned int line) {
 			needsBank = false;
 		}
 		lateTiles++;
+		objBlocks |= 1u << (tile / 32);
+		objBankDifferences |= 1u << (tile / 32);
 		// Keep the dirty marker for the independent BG and next line-zero decode.
 		const u8 *src = wsRAM + 0x4000 + tile * OBJ_TILE_BYTES;
 		u8 *dst = wsvObjTileSnapshots + (bank + tile) * OBJ_TILE_BYTES;
@@ -400,14 +428,16 @@ void objTileBufferRefreshPending(unsigned int line) {
 }
 
 void objTileBufferCompleteStateRestore(unsigned int videoMode) {
+	objBankDifferences = 0xFFFF;
 	bgBankDifferences = UINT32_MAX;
 	bgSnapshotDifferences = UINT32_MAX;
 	previousFormat = videoMode & 0xE0;
 	modeInitialized = true;
 	objSnapshotEnabled = (previousFormat & 0xC0) == 0xC0;
+	objBlocks = UINT32_MAX;
 }
 
-void videoTileBufferFrameComplete(const void *completedOam) {
+void *videoTileBufferFrameComplete(const void *completedOam) {
 	CompletedFrameSlot *slot = &completedSlots[captureFrameSlot];
 	memcpy(slot->oam, completedOam, OAM_SNAPSHOT_BYTES);
 	completedFrameGeneration = nextGeneration(completedFrameGeneration);
@@ -431,22 +461,33 @@ void videoTileBufferFrameComplete(const void *completedOam) {
 		(objSnapshotEnabled ? OBJ_PALETTE_BYTES : 0));
 
 	pendingFrameSlot = captureFrameSlot;
+	// Only copy if VBlank could still consume this bank during conversion.
+	if (readyMaps) {
+		memcpy(tileMaps[mapBank ^ 1], tileMaps[mapBank], sizeof(tileMaps[0]));
+		mapBank ^= 1;
+	}
+	return tileMaps[mapBank];
 }
 
-void videoTileBufferFrameCommit(void) {
+void videoTileBufferFrameCommit(u32 changedMapBlocks) {
 	if (pendingFrameSlot < 0) {
 		return;
 	}
-
 	// OBJ/OAM/BG and palette ready indices become visible together. All large
 	// copies completed before this short metadata-only critical section.
 	const int oldIme = enterCriticalSection();
 	readyFrameSlot = pendingFrameSlot;
+	// The latest complete bank includes changes from any skipped generation.
+	readyObjBlocks |= objBlocks;
+	readyMapBlocks |= changedMapBlocks;
+	readyMaps = readyMapBlocks ? tileMaps[mapBank] : NULL;
 	CompletedFrameSlot *slot = &completedSlots[readyFrameSlot];
 	wsvObjReadyTileOffset = slot->descriptor.objTileOffset;
 	wsvBgReadyTileOffset = slot->descriptor.bgTileOffset;
 	captureFrameSlot = nextCompletedSlot(activeFrameSlot, readyFrameSlot);
 	pendingFrameSlot = -1;
+	// A VBlank between this commit and the next capture must use matching scroll/window sources.
+	gfxRotateBuffers();
 	paletteRasterCommitFrame();
 	rendererQuiesced = false;
 #ifdef WSC_VIDEO_TRACE
@@ -458,6 +499,40 @@ void videoTileBufferFrameCommit(void) {
 
 bool videoTileBufferIsQuiesced(void) {
 	return rendererQuiesced;
+}
+
+void videoTileBufferPublishMaps(void) {
+	const u16 *source = readyMaps;
+	u32 blocks = readyMapBlocks;
+	while (blocks) {
+		const unsigned offset = __builtin_ctz(blocks) * 128;
+		memcpy((u16 *)BG_GFX + offset, source + offset, 256);
+		blocks &= blocks - 1;
+	}
+	readyMapBlocks = 0;
+	readyMaps = NULL;
+}
+
+// The completed 2bpp BG bank already contains both opaque and transparent OBJ
+// pixels. Don't update live sprite tiles at guest line zero during DS scanout.
+static void publishMonoTiles(unsigned int bgOffset, u32 blocks) {
+	const u8 *source = (const u8 *)BG_GFX + BG_BASE_OFFSET + bgOffset;
+	u8 *destination = (u8 *)SPRITE_GFX;
+	if (blocks == UINT32_MAX) {
+		memcpy(destination, source, BG_BANK_BYTES);
+		objPublishBytesHostFrame = BG_BANK_BYTES;
+	}
+	else {
+		while (blocks) {
+			unsigned offset = __builtin_ctz(blocks) * (BG_BLOCK_BYTES / 2);
+			memcpy(destination + offset, source + offset, BG_BLOCK_BYTES / 2);
+			offset += BG_BANK_BYTES / 2;
+			memcpy(destination + offset, source + offset, BG_BLOCK_BYTES / 2);
+			objPublishBytesHostFrame += BG_BLOCK_BYTES;
+			blocks &= blocks - 1;
+		}
+	}
+	if (objPublishBytesHostFrame) addObjTransferBytes(objPublishBytesHostFrame);
 }
 
 const void *videoTileBufferVBlank(void) {
@@ -472,15 +547,25 @@ const void *videoTileBufferVBlank(void) {
 		? slot->descriptor : (CompletedFrameDescriptor){0};
 	if (completed.frameGeneration != 0 &&
 		completed.frameGeneration != publishedFrameGeneration) {
+		u32 blocks = readyObjBlocks;
+		readyObjBlocks = 0;
 		if (completed.objSnapshotEnabled) {
 			if (completed.tileGeneration != publishedTileGeneration) {
-				const void *source = wsvObjTileSnapshots
+				const u8 *source = wsvObjTileSnapshots
 					+ completed.objTileOffset * OBJ_TILE_BYTES;
-				memcpy((void *)SPRITE_GFX, source, OBJ_BANK_BYTES);
-				objPublishBytesHostFrame = OBJ_BANK_BYTES;
-				addObjTransferBytes(OBJ_BANK_BYTES);
+				blocks &= 0xFFFF;
+				if (!publishedTileGeneration || blocks == 0xFFFF) {
+					memcpy((void *)SPRITE_GFX, source, OBJ_BANK_BYTES);
+					objPublishBytesHostFrame = OBJ_BANK_BYTES;
+				} else {
+					objPublishBytesHostFrame = copyObjBlocks((u8 *)SPRITE_GFX, source, blocks);
+				}
+				addObjTransferBytes(objPublishBytesHostFrame);
 				publishedTileGeneration = completed.tileGeneration;
 			}
+		}
+		else {
+			publishMonoTiles(completed.bgTileOffset, blocks);
 		}
 		publishedOamSource = slot->oam;
 		publishedFrameGeneration = completed.frameGeneration;

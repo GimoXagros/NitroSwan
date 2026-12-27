@@ -21,7 +21,7 @@
 #include "PaletteRaster.h"
 #include "Cheats.h"
 
-#define EMUVERSION "V0.7.7-custom.r15-rc1 2026-12-26"
+#define EMUVERSION "V0.7.7-custom.r15 2026-12-28"
 
 void hacksInit(void);
 
@@ -317,6 +317,9 @@ void ejectGame() {
 }
 
 void resetGame() {
+	if (gRomSize < sizeof(WsHeader)) {
+		return;
+	}
 	checkMachine();
 	paletteRasterPrepareStateRestore();
 	loadCart();

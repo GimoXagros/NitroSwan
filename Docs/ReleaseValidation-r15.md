@@ -51,6 +51,28 @@ automatic cartridge saving or reset of that image. Select a game again.
   captures matched the same generation and 18 matched an adjacent one
   using a wider HUD46 reference window. Not a cycle-identity claim.
 
+### First-event follow-up
+
+- Replayed the reported first events on the DS raster-sync binary in
+  separate sessions with fresh media copies. Opened File → Load Game
+  from Final Lap 2000 (Arcade, England → Final Lap Special), Final Lap
+  Special (Formula, Championship, Course 1 → Digimon Tamers Battle
+  Spirit) and Digimon (single-player, Battle 1 → One Piece).
+- Both race results were RETIRE, including a 2000 run reaching lap 3/4.
+  The first Digimon match finished on the judgement screen. These are
+  end-of-event tests, not evidence of a win or an unlocked next stage.
+  Each target had resumed frame publication and PCM requests at 400
+  host frames and was still advancing 1,000 frames later.
+- Repeated the original timed sequence with 18,000 extra host frames
+  per source game; all three transitions completed on the DS probe.
+  That test measures elapsed play time, not stage completion.
+- Replaying the three original result-screen inputs on HUD46 also
+  reached all three target titles. The distinguishing observation was
+  cartridge/renderer state during the read, **not** a reproduced freeze.
+  On HUD46 the old cartridge was still marked inserted and the renderer
+  was not quiescent. On r15 the cartridge was inactive and the renderer
+  was quiescent in all three sampled loads.
+
 ## Hardware follow-up
 
 Back up saves. On 3DS + DSpico, run the DSi raster-sync binary and use

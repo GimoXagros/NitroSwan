@@ -1,6 +1,17 @@
 NitroSwan revision history
 -=-=-=-=-=-=-=-=-=-=-=-=-=-
 
+V0.7.7-custom.r15 - 2026-12-28 (GimoXagros custom build)
+	Stop the old raster replay and HBlank DMA before reading a replacement
+	ROM. Mute stale PCM, leave cancelled selections alone and prevent a
+	partly overwritten cartridge from resuming or being autosaved.
+	Ship the raster-sync profile for DS and DSi, including the RC1 CJK
+	glyph fix. Keep map updates, scroll and sprite data together at display
+	time. Reduce redundant tile and palette work and smooth PCM refill.
+	Bound scanline dispatch restoration and rebind it to the current build.
+	HUD46 graphics, sound and speed were user-tested on hardware. The
+	subsequent ROM-switch change still needs a long-session hardware check.
+
 V0.7.7-custom.r15-rc1 - 2026-12-26 (GimoXagros preview)
 	Upload dynamic Korean and Japanese glyphs with aligned VRAM halfwords.
 	Check packed sprite uploads at line 40 even after a clean start. Keep

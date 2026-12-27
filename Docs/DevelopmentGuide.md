@@ -1,12 +1,12 @@
-# NitroSwan development guide (r14)
+# NitroSwan development guide (r15)
 
 This guide describes development procedure, not a hardware certification.
 Start with the current [TODO](../NitroSwan_todo.txt) and
 [repository maintenance policy](RepositoryMaintenance-r10.md). The dated
 [audit snapshot](BaselineAudit-r7.md) preserves earlier findings; consult current
 release evidence before treating any historical item as still open. The current
-release is `v0.7.7-custom.r14`; its evidence and remaining runtime gates are
-recorded in [renderer validation](FinalLapRaster.md) and the release notes.
+release is `v0.7.7-custom.r15`; its evidence and remaining runtime gates are
+recorded in [r15 validation](ReleaseValidation-r15.md) and the release notes.
 See [RTC verification](RTC-Resolution-20261109.md)
 for the earlier clock tests. The older
 r7/r8 audit records below are historical, not current compatibility verdicts.
@@ -69,13 +69,13 @@ python3 -m compileall -q tools tests
 python3 tools/validate_repository.py
 python3 tools/validate_localization.py
 python3 tools/run_core_regressions.py
-make -j2 NAME=NitroSwan-DS-0.7.7-custom.r14
-make -j2 NAME=NitroSwan-DSi-0.7.7-custom.r14 DSPICO_3DS_BUILD=1 \
+make -j2 NAME=NitroSwan-DS-0.7.7-custom.r15 RASTER_COMPAT=1 RASTER_STREAM_SYNC=1
+make -j2 NAME=NitroSwan-DSi-0.7.7-custom.r15 RASTER_COMPAT=1 RASTER_STREAM_SYNC=1 DSPICO_3DS_BUILD=1 \
   SPECS="$BLOCKSDS/sys/crts/dsi_arm9.specs"
-python3 tools/validate_road_raster_runtime.py build/NitroSwan-DS-0.7.7-custom.r14.elf
-python3 tools/validate_road_raster_runtime.py build/NitroSwan-DSi-0.7.7-custom.r14.elf
-python3 tools/validate_nds.py --ds NitroSwan-DS-0.7.7-custom.r14.nds \
-  --dsi NitroSwan-DSi-0.7.7-custom.r14.nds
+python3 tools/validate_road_raster_runtime.py build/NitroSwan-DS-0.7.7-custom.r15-raster-sync.elf
+python3 tools/validate_road_raster_runtime.py build/NitroSwan-DSi-0.7.7-custom.r15-raster-sync.elf
+python3 tools/validate_nds.py --ds NitroSwan-DS-0.7.7-custom.r15-raster-sync.nds \
+  --dsi NitroSwan-DSi-0.7.7-custom.r15-raster-sync.nds
 ```
 
 `HOST_CC` selects a host executable path/name, not shell flags or a command
@@ -97,7 +97,7 @@ Use a new directory, not cleanup commands on a working tree with private files:
 ```sh
 git clone --no-checkout https://github.com/GimoXagros/NitroSwan.git NitroSwan-clean
 cd NitroSwan-clean
-git checkout --detach v0.7.7-custom.r14
+git checkout --detach v0.7.7-custom.r15
 git submodule sync --recursive
 git submodule update --init --recursive
 ```

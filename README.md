@@ -1,4 +1,4 @@
-# NitroSwan V0.7.7-custom.r15-rc1
+# NitroSwan V0.7.7-custom.r15
 
 <img align="right" width="220" src="./logo.png" alt="The WonderSwan logo" />
 
@@ -8,20 +8,25 @@ Nintendo 3DS DSpico/DSi profile, English/Japanese/Korean menus, multilingual
 filenames, per-game RAM cheats, and accuracy fixes based on the upstream 0.7.7
 core.
 
-## r15-rc1 시험판
+## r15 정식판
 
-정식판은 [r14](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r14)입니다.
-이번 후보는 파일명이 `-raster-sync.nds`로 끝납니다. 3DS+DSpico에서는 DSi 파일을,
-DS/DS Lite에서는 DS 파일을 선택하세요. 설정과 세이브는 먼저 백업해 주세요.
+3DS+DSpico에서 DSi 모드로 실행한다면 **DSi**, DS/DS Lite 또는 DS 모드라면
+**DS** 파일을 선택하세요. 두 파일 모두 `-raster-sync.nds`로 끝납니다.
+업데이트 전에는 설정과 세이브를 백업해 주세요.
 
-- 한글·일본어 글꼴을 VRAM에 16비트 단위로 올립니다. 기존 글꼴과 문자표는 그대로입니다.
-- 프레임 시작 직후 바뀐 스프라이트 타일을 다시 확인합니다. 배경색이 같으면
-  팔레트 기록을 아끼고 같은 화면을 다시 표시할 때 색 변환 결과를 재사용합니다.
-- 사운드 버퍼가 한 바퀴 이상 돌아도 기록한 샘플 수를 추적합니다. 처리 속도가
-  부족하면 준비된 샘플을 늘려 재생하므로 음높이나 지연이 달라질 수 있습니다.
+- 게임을 바꿀 때 새 ROM을 읽기 전에 이전 게임의 화면 전송과 소리 출력을
+  멈춥니다. 파일 선택을 취소하면 기존 게임을 계속할 수 있습니다. 읽다가 실패하면
+  기존 게임을 재개하지 않으므로 목록에서 게임을 다시 선택해 주세요.
+- 한글·일본어 메뉴와 파일명에 쓰는 글꼴을 VRAM에 16비트 단위로 전송합니다.
+- 배경 지도와 스크롤, 스프라이트의 표시 시점을 맞춰 Final Lap Special의
+  메뉴·출발 카운트·주행 화면에서 발생하던 깜박임과 화면 갈라짐을 줄였습니다.
+- 화면을 다시 그릴 때 바뀌지 않은 부분을 재사용하고, PCM 버퍼에서 사용 가능한
+  샘플 수에 맞춰 재생량을 조절합니다. 처리 속도가 부족하면 음높이나 지연이
+  달라질 수 있습니다.
 
-이 후보는 스캔라인 타이밍과 VBlank 오디오 갱신을 함께 시험합니다.
-실기에서 속도와 음질을 다시 확인하기 전까지는 정식판과 구분해 주세요.
+HUD46에서 그래픽·사운드·속도가 정상이라는 실기 보고를 받았습니다.
+이후 추가한 게임 전환 수정은 실기 재확인이 필요합니다.
+[검증 범위와 재현 순서](Docs/ReleaseValidation-r15.md)를 참고하세요.
 
 ## r14 공통 렌더러 개선
 
@@ -86,7 +91,7 @@ CPU/native timing 모델, 게임별 whitelist, 저장 형식은 변경하지 않
 
 ## 다운로드 및 프로젝트 안내
 
-- **최신 정식 배포:** [v0.7.7-custom.r14](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r14)
+- **최신 정식 배포:** [v0.7.7-custom.r15](https://github.com/GimoXagros/NitroSwan/releases/tag/v0.7.7-custom.r15)
 - **현재 작업 목록:** [TODO](NitroSwan_todo.txt)
 - **개발·검증 절차:** [개발 가이드](Docs/DevelopmentGuide.md)
 - **브랜치·태그·릴리즈 정책 및 복구 SHA:** [저장소 정리 기록](Docs/RepositoryMaintenance-r10.md)
@@ -131,11 +136,11 @@ r11에는 11월 RTC 프로토콜·BCD 시각 변환 수정이 포함됩니다. [
 
 ### Which build should I use? / 빌드 선택
 
-아래 파일명은 정식판 r14 기준입니다. r15-rc1 시험판은 같은 기종의 `-raster-sync.nds` 파일을 사용하세요.
+아래는 r15 정식 배포 파일입니다.
 
-- `NitroSwan-DSi-0.7.7-custom.r14.nds`: DSi 모드의 3DS+DSpico/Pico Loader 및
+- `NitroSwan-DSi-0.7.7-custom.r15-raster-sync.nds`: DSi 모드의 3DS+DSpico/Pico Loader 및
   DSi용 권장 빌드입니다. 호환성을 위해 주사율 변경은 항상 꺼집니다.
-- `NitroSwan-DS-0.7.7-custom.r14.nds`: DS/DS Lite 및 일반 DS-mode
+- `NitroSwan-DS-0.7.7-custom.r15-raster-sync.nds`: DS/DS Lite 및 일반 DS-mode
   플래시카트용 빌드입니다.
 
 ## How to use
@@ -261,20 +266,20 @@ Codes without an enabled flag are loaded disabled.
 
 BlocksDS and the pinned recursive submodules are required. Follow the
 [development guide](Docs/DevelopmentGuide.md) to clone this fork and initialize
-its dependencies. Check out tag `v0.7.7-custom.r15-rc1` with its pinned submodules for this preview.
-The download uses both experimental flags below; omit both for a baseline comparison.
+its dependencies. Check out tag `v0.7.7-custom.r15` with its pinned submodules for this release.
+The download uses both timing flags below; omit both for a baseline comparison.
 For the tested BlocksDS image, see the [CI configuration](.github/workflows/build.yaml) at this revision.
 Run the regression suite first, then build:
 
 ```sh
 python3 tools/run_core_regressions.py
-make NAME=NitroSwan-DS-0.7.7-custom.r15-rc1 RASTER_COMPAT=1 RASTER_STREAM_SYNC=1
+make NAME=NitroSwan-DS-0.7.7-custom.r15 RASTER_COMPAT=1 RASTER_STREAM_SYNC=1
 ```
 
 The DSi/DSpico build is:
 
 ```sh
-make NAME=NitroSwan-DSi-0.7.7-custom.r15-rc1 RASTER_COMPAT=1 RASTER_STREAM_SYNC=1 DSPICO_3DS_BUILD=1 \
+make NAME=NitroSwan-DSi-0.7.7-custom.r15 RASTER_COMPAT=1 RASTER_STREAM_SYNC=1 DSPICO_3DS_BUILD=1 \
   SPECS="$BLOCKSDS/sys/crts/dsi_arm9.specs"
 ```
 

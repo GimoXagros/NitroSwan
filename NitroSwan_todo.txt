@@ -1,10 +1,11 @@
-NitroSwan Todo — v0.7.7-custom.r15-rc1 (2026-12-26)
+NitroSwan Todo — v0.7.7-custom.r15 (2026-12-28)
 
-r15-rc1: compare raster-sync against stable r14 on DS and DSi/DSpico.
-Check Final Lap Special menus, countdown, driving and audio pitch/latency,
-Final Lap 2000 road markings, CJK filenames and cheat toggling. The CPU
-timing profile is experimental; PCM playback continuity is not evidence
-that the emulator produced every requested sample in real time.
+r15: repeat long-session ROM switches on 3DS + DSpico with the published
+DSi binary. HUD46 graphics, sound and speed passed user testing, but the
+user reported intermittent loading stalls after play. See
+Docs/ReleaseValidation-r15.md for the sequence and scope of the fix.
+Compare with a cold launch; check saves, audio and input after switching.
+PCM continuity does not prove full-rate guest sample production.
 
 r14: the user confirmed graphics, speed and sound in Final Lap 2000 and
 Final Lap Special on hardware with BGSync-Test. Retain both as controls.
